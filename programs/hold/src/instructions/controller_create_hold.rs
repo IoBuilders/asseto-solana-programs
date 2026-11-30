@@ -1,10 +1,10 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles};
-use common::{
-    pda_seeds, require_active, require_functionality, require_not_paused, require_role, roles,
-};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles};
+use common::{pda_seeds, require_functionality, require_not_paused, require_role, roles};
+use transfer_hook::compliance::require_active;
+use transfer_hook::state::MintCompliance;
 
 use crate::creation::{record_new_hold, HoldTarget, NewHoldArgs};
 use crate::events::ControllerHoldCreated;
@@ -118,7 +118,7 @@ pub struct ControllerCreateHold<'info> {
     pub token_account: Box<InterfaceAccount<'info, TokenAccount>>,
 
     /// CHECK: seeds verified; may be empty (nothing recorded). Owner and discriminator
-    /// checked by common::account_compliance; created/written by the
+    /// checked by transfer_hook::compliance::account_compliance; created/written by the
     /// transfer-hook::set_held_amount CPI.
     #[account(
         mut,

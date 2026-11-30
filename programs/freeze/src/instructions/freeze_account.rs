@@ -1,10 +1,11 @@
 use anchor_lang::prelude::*;
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles};
 use common::{
-    freeze_status, pda_seeds, require_active, require_functionality, require_not_paused,
-    require_role, roles, CommonError,
+    pda_seeds, require_functionality, require_not_paused, require_role, roles, CommonError,
 };
+use transfer_hook::compliance::{freeze_status, require_active};
+use transfer_hook::state::MintCompliance;
 
 use crate::events::AccountFrozen;
 use crate::registry::RegistryWriter;
@@ -76,7 +77,7 @@ pub struct FreezeAccount<'info> {
     pub account: UncheckedAccount<'info>,
 
     /// CHECK: Address verified by seeds/bump; may be empty (nothing recorded). Owner and
-    /// discriminator checked by common::freeze_status; created/written by the
+    /// discriminator checked by transfer_hook::compliance::freeze_status; created/written by the
     /// transfer-hook::set_freeze CPI.
     #[account(
         mut,

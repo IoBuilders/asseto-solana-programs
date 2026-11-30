@@ -1,13 +1,14 @@
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::invoke_signed;
 use anchor_spl::token_2022::Token2022;
-use common::{pda_seeds, pda_utils, HookAccounts};
+use common::{pda_seeds, pda_utils};
 use spl_token_2022_interface::{
     extension::StateWithExtensions, instruction::transfer_checked, state::Mint as MintState,
 };
 
 use crate::errors::OperationsError;
 use common::program_ids as constants;
+use transfer_hook::hook_accounts::HookAccounts;
 
 pub fn hold_transfer(ctx: Context<HoldTransfer>, amount: u64) -> Result<()> {
     let mint_key = ctx.accounts.mint.key();

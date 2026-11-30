@@ -1,6 +1,7 @@
 use anchor_lang::prelude::*;
 use common::program_ids::TRANSFER_HOOK_PROGRAM_ID;
-use common::{pda_seeds, pda_utils, FreezeStatus};
+use common::{pda_seeds, pda_utils};
+use transfer_hook::compliance::FreezeStatus;
 use transfer_hook::cpi::accounts::SetFreeze;
 
 /// Writes both freeze sides of an `AccountCompliance` through `transfer-hook::set_freeze`,

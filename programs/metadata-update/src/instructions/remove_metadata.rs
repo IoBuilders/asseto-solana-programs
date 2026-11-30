@@ -4,11 +4,12 @@ use anchor_spl::token_2022::Token2022;
 use spl_token_metadata_interface::instruction::remove_key;
 
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles};
 use common::{
-    pda_seeds, pda_utils, require_active, require_functionality, require_not_paused, require_role,
-    roles,
+    pda_seeds, pda_utils, require_functionality, require_not_paused, require_role, roles,
 };
+use transfer_hook::compliance::require_active;
+use transfer_hook::state::MintCompliance;
 
 use crate::events::MetadataFieldRemoved;
 

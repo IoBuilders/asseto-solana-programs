@@ -1,11 +1,9 @@
 use anchor_lang::prelude::*;
 use common::program_ids as constants;
-use common::state::{
-    AssetClassVersion, AssetConfiguration, MintCompliance, Roles, TRANSFER_MODE_NONE,
-};
-use common::{
-    pda_seeds, require_active, require_functionality, require_not_paused, require_role, roles,
-};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles};
+use common::{pda_seeds, require_functionality, require_not_paused, require_role, roles};
+use transfer_hook::compliance::require_active;
+use transfer_hook::state::{MintCompliance, TRANSFER_MODE_NONE};
 
 use crate::errors::TransferControlError;
 use crate::events::TransferControlModeSet;

@@ -3,10 +3,10 @@ use anchor_lang::solana_program::program::invoke;
 use anchor_spl::token_2022::Token2022;
 use common::pda_seeds;
 use common::program_ids as constants;
-use common::HookAccounts;
 use spl_token_2022_interface::{
     extension::StateWithExtensions, instruction::transfer_checked, state::Mint as MintState,
 };
+use transfer_hook::hook_accounts::HookAccounts;
 
 use crate::errors::TransferError;
 

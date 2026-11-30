@@ -2,14 +2,14 @@
 
 Program ID: `8L1kqDvAYC9dQXNNNnZbABtRbHGjzoxSgAPzbQZmwmSd`
 
-Controls all programmatic freezing. A freeze is recorded in the transfer hook's per-account compliance record, `AccountCompliance` (`["account_compliance", mint, token_account]`, owned by `transfer-hook` — see [`transfer-hook.md`](transfer-hook.md#state)), which is the single source of truth for both freeze sides. This program holds no state of its own: it validates, then writes the record through a CPI to `transfer-hook::set_freeze`, signed by its `["registry_writer"]` PDA — the only writer the hook accepts for those fields (ADR option C, the same pattern `deactivate` uses for `MintCompliance.deactivated`).
+Controls all programmatic freezing. A freeze is recorded in the transfer hook's per-account compliance record, `AccountCompliance` (`["account_compliance", mint, token_account]`, owned by `transfer-hook` — see [`transfer-hook.md`](transfer-hook.md#state-compliance-registry)), which is the single source of truth for both freeze sides. This program holds no state of its own: it validates, then writes the record through a CPI to `transfer-hook::set_freeze`, signed by its `["registry_writer"]` PDA — the only writer the hook accepts for those fields (ADR option C, the same pattern `deactivate` uses for `MintCompliance.deactivated`).
 
 No Token-2022 account state is ever changed, and no instruction here signs a Token-2022 CPI. This program owns no Token-2022 authority: mints are deployed with their freeze authority set to `None`, irreversibly (see [deploy.md](deploy.md)), so a token-level freeze is not available to it.
 
 Exposes one category of instructions:
 - **Management** (`freeze_account`, `batch_freeze_account`, `unfreeze_account`, `batch_unfreeze_account`, `freeze_account_partial`, `batch_freeze_account_partial`, `unfreeze_account_partial`, `batch_unfreeze_account_partial`): called directly by an account holding `ROLE_FREEZE_MANAGER` to enforce account-level restrictions. Each emits an event via `emit_cpi!` (see [Emitting events](#emitting-events)).
 
-Enforcement is entirely read-side: `transfer-hook::execute` reads the record through `common::freeze_status` and aborts the transfer. A frozen account is therefore still `Initialized` (not `Frozen`) as far as Token-2022 is concerned.
+Enforcement is entirely read-side: `transfer-hook::execute` reads the record through `transfer_hook::compliance::freeze_status` and aborts the transfer. A frozen account is therefore still `Initialized` (not `Frozen`) as far as Token-2022 is concerned.
 
 ---
 
@@ -35,7 +35,7 @@ State matrix (∅ = no record or both sides clear; F = full; P = partial):
 
 `b` is always > 0: `freeze_account_partial(0)` fails with `InvalidFreezeAmount` from any state and changes nothing. The batch variants follow the same matrix per entry.
 
-Each instruction reads the record with `common::freeze_status` (owner + discriminator checked, absent = all clear), applies its transition, and passes **both** sides to `set_freeze` — so the side it does not touch is written back unchanged.
+Each instruction reads the record with `transfer_hook::compliance::freeze_status` (owner + discriminator checked, absent = all clear), applies its transition, and passes **both** sides to `set_freeze` — so the side it does not touch is written back unchanged.
 
 ## PDA: `registry_writer`
 
@@ -56,7 +56,7 @@ pub enum ErrorCode {
 }
 ```
 
-`AccountFrozen` (full-freeze side already set / source fully frozen), `InsufficientUnfrozenBalance` (locked amount no longer covered by the balance) and `AccountCompliancePdaMismatch` (a batch entry's `account_compliance_pda` is not the derived one, from `common::verify_account_compliance_pda`) live in `common::CommonError`, next to the shared readers they come from (`transfer-hook` and `hold` cannot depend on this crate) (see [`common.md`](common.md#function-account_compliance)).
+`AccountFrozen` (full-freeze side already set / source fully frozen), `InsufficientUnfrozenBalance` (locked amount no longer covered by the balance) and `AccountCompliancePdaMismatch` (a batch entry's `account_compliance_pda` is not the derived one, from `transfer_hook::compliance::verify_account_compliance_pda`) live in `common::CommonError`, next to the shared readers they come from (`transfer-hook` and `hold` cannot depend on this crate) (see [`transfer-hook.md`](transfer-hook.md#function-account_compliance)).
 
 ---
 
@@ -83,7 +83,7 @@ Sets the full-freeze side of the account's `AccountCompliance`, creating the rec
 | `mint`                    | no  | no     | UncheckedAccount                 | Read by `require_not_paused`                                                                                                             |
 | `account`                 | no  | no     | UncheckedAccount                 | The token account to freeze; used only as a seed                                                                                         |
 | `mint_compliance_pda` | no | no | `AccountLoader<MintCompliance>` | seeds `["mint_compliance", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; `deactivated` must be 0 (checked by `require_active`) |
-| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; read by `common::freeze_status` (may be absent), created/written by the `set_freeze` CPI |
+| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; read by `transfer_hook::compliance::freeze_status` (may be absent), created/written by the `set_freeze` CPI |
 | `asset_class_version_pda` | no  | no     | AccountLoader<AssetClassVersion> | seeds `["asset_class_version", config_id, version]`, `seeds::program = FACTORY_PROGRAM_ID`; read by `require_functionality`              |
 | `registry_writer` | no | no | UncheckedAccount | seeds `["registry_writer"]` (this program); signs the `set_freeze` CPI |
 | `transfer_hook_program` | no | no | UncheckedAccount | address constrained to `TRANSFER_HOOK_PROGRAM_ID`; target of the CPI |
@@ -101,7 +101,7 @@ Sets the full-freeze side of the account's `AccountCompliance`, creating the rec
 
 ## Instruction: `batch_freeze_account` (Management)
 
-Freezes, in a single instruction, every account passed in via `remaining_accounts` — the batched equivalent of calling `freeze_account` once per account. Runs the same authorization checks as `freeze_account` (freeze-manager role, not paused, active, functionality) and emits one `AccountFrozen` event per account. An existing partial freeze on the entry is kept. Each entry is a `(account, account_compliance_pda)` pair in `remaining_accounts`: the PDA is checked against the derived address, read with `common::freeze_status`, and written with one `set_freeze` CPI per entry (the hook's `init_if_needed` creates the record on first use and tolerates a target a griefer pre-funded with lamports).
+Freezes, in a single instruction, every account passed in via `remaining_accounts` — the batched equivalent of calling `freeze_account` once per account. Runs the same authorization checks as `freeze_account` (freeze-manager role, not paused, active, functionality) and emits one `AccountFrozen` event per account. An existing partial freeze on the entry is kept. Each entry is a `(account, account_compliance_pda)` pair in `remaining_accounts`: the PDA is checked against the derived address, read with `transfer_hook::compliance::freeze_status`, and written with one `set_freeze` CPI per entry (the hook's `init_if_needed` creates the record on first use and tolerates a target a griefer pre-funded with lamports).
 
 ### Parameters
 
@@ -183,7 +183,7 @@ Clears the full-freeze side of the account's `AccountCompliance`; an existing pa
 | `mint`                    | no  | no     | UncheckedAccount                 | Read by `require_not_paused`                                                                                                               |
 | `account`                 | no  | no     | UncheckedAccount                 | The token account to unfreeze; used only as a seed                                                                                         |
 | `mint_compliance_pda` | no | no | `AccountLoader<MintCompliance>` | seeds `["mint_compliance", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; `deactivated` must be 0 (checked by `require_active`) |
-| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; read by `common::freeze_status` (may be absent), created/written by the `set_freeze` CPI |
+| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; read by `transfer_hook::compliance::freeze_status` (may be absent), created/written by the `set_freeze` CPI |
 | `asset_class_version_pda` | no  | no     | AccountLoader<AssetClassVersion> | seeds `["asset_class_version", config_id, version]`, `seeds::program = FACTORY_PROGRAM_ID`; read by `require_functionality`                |
 | `registry_writer` | no | no | UncheckedAccount | seeds `["registry_writer"]` (this program); signs the `set_freeze` CPI |
 | `transfer_hook_program` | no | no | UncheckedAccount | address constrained to `TRANSFER_HOOK_PROGRAM_ID`; target of the CPI |
@@ -201,7 +201,7 @@ Clears the full-freeze side of the account's `AccountCompliance`; an existing pa
 
 ## Instruction: `batch_unfreeze_account` (Management)
 
-Unfreezes, in a single instruction, every account passed in via `remaining_accounts` — the batched equivalent of calling `unfreeze_account` once per account. Runs the same authorization checks as `unfreeze_account` (freeze-manager role, not paused, active, functionality) and emits one `AccountUnfrozen` event per account. An existing partial freeze on the entry is kept. Each entry is a `(account, account_compliance_pda)` pair in `remaining_accounts`: the PDA is checked against the derived address, read with `common::freeze_status`, and written with one `set_freeze` CPI per entry (the hook's `init_if_needed` creates the record on first use and tolerates a target a griefer pre-funded with lamports).
+Unfreezes, in a single instruction, every account passed in via `remaining_accounts` — the batched equivalent of calling `unfreeze_account` once per account. Runs the same authorization checks as `unfreeze_account` (freeze-manager role, not paused, active, functionality) and emits one `AccountUnfrozen` event per account. An existing partial freeze on the entry is kept. Each entry is a `(account, account_compliance_pda)` pair in `remaining_accounts`: the PDA is checked against the derived address, read with `transfer_hook::compliance::freeze_status`, and written with one `set_freeze` CPI per entry (the hook's `init_if_needed` creates the record on first use and tolerates a target a griefer pre-funded with lamports).
 
 ### Parameters
 
@@ -287,7 +287,7 @@ Locks `balance` tokens of the account: sets the partial side of its `AccountComp
 | `mint`                    | no  | no     | UncheckedAccount                 | Read by `require_not_paused`                                                                                                                      |
 | `account`                 | no  | no     | UncheckedAccount                 | The token account to partially freeze; used only as a seed                                                                                        |
 | `mint_compliance_pda` | no | no | `AccountLoader<MintCompliance>` | seeds `["mint_compliance", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; `deactivated` must be 0 (checked by `require_active`) |
-| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; read by `common::freeze_status` (may be absent), created/written by the `set_freeze` CPI |
+| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; read by `transfer_hook::compliance::freeze_status` (may be absent), created/written by the `set_freeze` CPI |
 | `asset_class_version_pda` | no  | no     | AccountLoader<AssetClassVersion> | seeds `["asset_class_version", config_id, version]`, `seeds::program = FACTORY_PROGRAM_ID`; read by `require_functionality`                       |
 | `registry_writer` | no | no | UncheckedAccount | seeds `["registry_writer"]` (this program); signs the `set_freeze` CPI |
 | `transfer_hook_program` | no | no | UncheckedAccount | address constrained to `TRANSFER_HOOK_PROGRAM_ID`; target of the CPI |
@@ -305,7 +305,7 @@ Locks `balance` tokens of the account: sets the partial side of its `AccountComp
 
 ## Instruction: `batch_freeze_account_partial` (Management)
 
-Partially freezes, in a single instruction, every account passed in via `remaining_accounts`, locking `balances[i]` for the `i`-th account — the batched equivalent of calling `freeze_account_partial` once per account. Runs the same authorization checks as `freeze_account_partial` (freeze-manager role, not paused, active, functionality) and emits one `AccountPartiallyFrozen` event per account. Like the singular instruction, an existing partial freeze has its balance overwritten rather than rejected, and an existing full freeze is kept. Each entry is a `(account, account_compliance_pda)` pair in `remaining_accounts`: the PDA is checked against the derived address, read with `common::freeze_status`, and written with one `set_freeze` CPI per entry (the hook's `init_if_needed` creates the record on first use and tolerates a target a griefer pre-funded with lamports).
+Partially freezes, in a single instruction, every account passed in via `remaining_accounts`, locking `balances[i]` for the `i`-th account — the batched equivalent of calling `freeze_account_partial` once per account. Runs the same authorization checks as `freeze_account_partial` (freeze-manager role, not paused, active, functionality) and emits one `AccountPartiallyFrozen` event per account. Like the singular instruction, an existing partial freeze has its balance overwritten rather than rejected, and an existing full freeze is kept. Each entry is a `(account, account_compliance_pda)` pair in `remaining_accounts`: the PDA is checked against the derived address, read with `transfer_hook::compliance::freeze_status`, and written with one `set_freeze` CPI per entry (the hook's `init_if_needed` creates the record on first use and tolerates a target a griefer pre-funded with lamports).
 
 ### Parameters
 
@@ -389,7 +389,7 @@ Lifts the partial freeze: resets the account's `AccountCompliance.frozen_balance
 | `mint`                    | no  | no     | UncheckedAccount                 | Read by `require_not_paused`                                                                                                                           |
 | `account`                 | no  | no     | UncheckedAccount                 | The token account whose partial freeze is removed; used only as a seed                                                                                 |
 | `mint_compliance_pda` | no | no | `AccountLoader<MintCompliance>` | seeds `["mint_compliance", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; `deactivated` must be 0 (checked by `require_active`) |
-| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; read by `common::freeze_status` (may be absent), created/written by the `set_freeze` CPI |
+| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; read by `transfer_hook::compliance::freeze_status` (may be absent), created/written by the `set_freeze` CPI |
 | `asset_class_version_pda` | no  | no     | AccountLoader<AssetClassVersion> | seeds `["asset_class_version", config_id, version]`, `seeds::program = FACTORY_PROGRAM_ID`; read by `require_functionality`                            |
 | `registry_writer` | no | no | UncheckedAccount | seeds `["registry_writer"]` (this program); signs the `set_freeze` CPI |
 | `transfer_hook_program` | no | no | UncheckedAccount | address constrained to `TRANSFER_HOOK_PROGRAM_ID`; target of the CPI |
@@ -407,7 +407,7 @@ Lifts the partial freeze: resets the account's `AccountCompliance.frozen_balance
 
 ## Instruction: `batch_unfreeze_account_partial` (Management)
 
-Removes the partial freeze, in a single instruction, from every account passed in via `remaining_accounts` — the batched equivalent of calling `unfreeze_account_partial` once per account. Runs the same authorization checks as `unfreeze_account_partial` (freeze-manager role, not paused, active, functionality) and emits one `AccountPartialFreezeRemoved` event per account. An existing full freeze on the entry is kept. Each entry is a `(account, account_compliance_pda)` pair in `remaining_accounts`: the PDA is checked against the derived address, read with `common::freeze_status`, and written with one `set_freeze` CPI per entry (the hook's `init_if_needed` creates the record on first use and tolerates a target a griefer pre-funded with lamports).
+Removes the partial freeze, in a single instruction, from every account passed in via `remaining_accounts` — the batched equivalent of calling `unfreeze_account_partial` once per account. Runs the same authorization checks as `unfreeze_account_partial` (freeze-manager role, not paused, active, functionality) and emits one `AccountPartialFreezeRemoved` event per account. An existing full freeze on the entry is kept. Each entry is a `(account, account_compliance_pda)` pair in `remaining_accounts`: the PDA is checked against the derived address, read with `transfer_hook::compliance::freeze_status`, and written with one `set_freeze` CPI per entry (the hook's `init_if_needed` creates the record on first use and tolerates a target a griefer pre-funded with lamports).
 
 ### Parameters
 
@@ -478,4 +478,4 @@ The management instructions emit their events with `emit_cpi!` (not `emit!`), wh
 
 Program IDs are imported from `common::program_ids` via `use common::program_ids as constants;` in each instruction file. There is no per-program `constants.rs`.
 
-No program CPIs into `freeze`, and no program depends on this crate for reads: `transfer-hook` and `hold` read the freeze state through `common::freeze_status` / `common::require_locked_balance_covered`. `freeze` depends on `transfer-hook` (with `cpi`) for the `set_freeze` CPI; the hook does not depend on `freeze`, so there is no cycle.
+No program CPIs into `freeze`, and no program depends on this crate for reads: `transfer-hook` and `hold` read the freeze state through `transfer_hook::compliance::freeze_status` / `transfer_hook::compliance::require_locked_balance_covered`. `freeze` depends on `transfer-hook` (with `cpi`) for the `set_freeze` CPI; the hook does not depend on `freeze`, so there is no cycle.

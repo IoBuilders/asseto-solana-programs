@@ -2,14 +2,17 @@ use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::invoke_signed;
 use anchor_spl::token_2022::Token2022;
 use common::pda_utils;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles as RolesCommon};
-use common::{pda_seeds, require_active, require_functionality, require_role, roles, HookAccounts};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles as RolesCommon};
+use common::{pda_seeds, require_functionality, require_role, roles};
 use spl_token_2022_interface::{
     extension::StateWithExtensions, instruction::transfer_checked, state::Mint as MintState,
 };
 
 use crate::events::ControllerTransferred;
 use common::program_ids as constants;
+use transfer_hook::compliance::{self, require_active};
+use transfer_hook::hook_accounts::HookAccounts;
+use transfer_hook::state::MintCompliance;
 
 pub fn controller_transfer<'info>(
     ctx: Context<'info, ControllerTransfer<'info>>,
@@ -30,7 +33,7 @@ pub fn controller_transfer<'info>(
     // The hook exempts the permanent delegate, so it will not enforce the hold lien
     // on this path — a seizure that ignored it would leave `held` above the balance
     // and brick every later transfer, hold executions included.
-    common::require_hold_covered(
+    compliance::require_hold_covered(
         &ctx.accounts.from.to_account_info(),
         &ctx.accounts.source_account_compliance_pda,
         amount,

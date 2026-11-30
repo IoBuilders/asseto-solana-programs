@@ -128,7 +128,7 @@ it from the destination token account.
 | 8.. | `remaining_accounts` | — | no | — | per leg `i`: `destination_i` (writable) then its `destination_account_compliance_pda` |
 
 The declaration order above is not what defines the forwarding order. The forwarding order is defined once, by the field order
-of `common::HookAccounts` (see [`common.md`](common.md#module-hook_accounts)),
+of `transfer_hook::hook_accounts::HookAccounts` (see [`transfer-hook.md`](transfer-hook.md#module-hook_accounts)),
 which this instruction fills in per leg with **this leg's**
 `destination_account_compliance_pda` and the same constant entries for the rest. That
 order matches the metalist declaration in
@@ -150,10 +150,10 @@ order matches the metalist declaration in
 
 The old `batch_verify_transfer` checked the *sum* of the legs against the source's
 unfrozen balance up front. That check is no longer needed: the hook runs
-post-debit and asserts `source_balance >= frozen_balance` on **every** leg, so the
+post-debit and asserts `source_balance >= frozen_balance + held_amount` on **every** leg, so the
 cumulative movement can never dip the source below its locked amount — the leg
-that would cross the line is the leg that fails. See `require_frozen_balance_covered`
-in [`freeze.md`](freeze.md#require_frozen_balance_covered).
+that would cross the line is the leg that fails. See `account_compliance` / `require_locked_balance_covered`
+in [`transfer-hook.md`](transfer-hook.md#function-account_compliance).
 
 ### Why this one is still a program instruction
 

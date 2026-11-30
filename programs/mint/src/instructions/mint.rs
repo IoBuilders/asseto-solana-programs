@@ -5,16 +5,15 @@ use anchor_spl::token_2022::Token2022;
 use cap::require_within_max_supply;
 use common::pda_utils;
 use common::state::Roles as RolesCommon;
-use common::{
-    pda_seeds, require_active, require_functionality, require_role, roles,
-    verify_transfer_control_mode,
-};
+use common::{pda_seeds, require_functionality, require_role, roles};
 use spl_token_2022_interface::instruction::mint_to;
 
 use crate::events::Issued;
 use crate::instructions::destination_ata::create_destination_ata_if_missing;
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance};
+use common::state::{AssetClassVersion, AssetConfiguration};
+use transfer_hook::compliance::{require_active, verify_transfer_control_mode};
+use transfer_hook::state::MintCompliance;
 
 pub fn mint<'info>(ctx: Context<'info, MintTokens<'info>>, amount: u64) -> Result<()> {
     require_role(ctx.accounts.authority_roles_pda.load()?, roles::ROLE_ISSUER)?;

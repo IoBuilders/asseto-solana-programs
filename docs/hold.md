@@ -173,7 +173,7 @@ destination: Option<Pubkey>
 - `require_not_paused` — the mint must not be paused.
 - `require_active` — the mint must not have been deactivated.
 - `require_functionality(HOLD_CREATE_HOLD)`.
-- `common::account_compliance` — `token_account` must not be fully frozen (`AccountFrozen`).
+- `transfer_hook::compliance::account_compliance` — `token_account` must not be fully frozen (`AccountFrozen`).
 - `amount > 0` (`ZeroAmount`), `expiration > now` (`ExpirationInThePast`), `hold_id == hold_count + 1` (`HoldIdMismatch`).
 - `balance − frozen_balance − held_amount >= amount` (`InsufficientAvailableBalance`).
 
@@ -273,12 +273,12 @@ amount: u64
 - `status == Active` (`HoldNotActive`), `now < expiration` (`HoldExpired`).
 - `0 < amount <= current_amount` (`ZeroAmount` / `AmountExceedsHold`).
 - `destination_token` matches `hold_record.destination` when pinned (`DestinationMismatch`).
-- `common::verify_transfer_control_mode` (mode from `MintCompliance`) over the source and destination `AccountCompliance`; the source must not be fully frozen (`common::account_compliance`, `AccountFrozen`).
-- `require_locked_balance_covered(source_token, source.total_locked())` — `frozen_balance + held_amount` from the same `account_compliance` read, with the executed `amount` still inside `held_amount`.
+- `transfer_hook::compliance::verify_transfer_control_mode` (mode from `MintCompliance`) over the source and destination `AccountCompliance`; the source must not be fully frozen (`transfer_hook::compliance::account_compliance`, `AccountFrozen`).
+- `require_locked_balance_covered(source_token, record.total_locked())` — `frozen_balance + held_amount` from the same `account_compliance` read, with the executed `amount` still inside `held_amount`.
 
 ### Why compliance is re-checked here
 
-`transfer-hook::execute` returns `Ok(())` immediately when the transfer authority is the `permanent_delegate` PDA, so `operations::controller_transfer` can seize tokens regardless of compliance. An execution routed through the same delegate inherits that exemption, which would let a hold deliver tokens to a unlisted account. `execute_hold` therefore calls the *same* linked-in functions the hook calls (`common::verify_transfer_control_mode`, `common::account_compliance`, `common::require_locked_balance_covered`, `common::require_active`, `common::require_not_paused`) — a second call site, not a second copy of the logic.
+`transfer-hook::execute` returns `Ok(())` immediately when the transfer authority is the `permanent_delegate` PDA, so `operations::controller_transfer` can seize tokens regardless of compliance. An execution routed through the same delegate inherits that exemption, which would let a hold deliver tokens to a unlisted account. `execute_hold` therefore calls the *same* linked-in functions the hook calls (`transfer_hook::compliance::verify_transfer_control_mode`, `transfer_hook::compliance::account_compliance`, `transfer_hook::compliance::require_locked_balance_covered`, `transfer_hook::compliance::require_active`, `common::require_not_paused`) — a second call site, not a second copy of the logic.
 
 `require_functionality(TRANSFER_HOOK_EXECUTE)` is the one hook check *not* mirrored: `execute_hold` gates on `HOLD_CREATE_HOLD`, so a hold stays resolvable on an asset class that permits holds but not ordinary transfers.
 
@@ -300,8 +300,8 @@ Both source and destination are re-validated on every execution, so a destinatio
 | `operations_authority` | no | no | UncheckedAccount | seeds `["permanent_delegate", mint]`, `seeds::program = OPERATIONS_PROGRAM_ID`; the authority that actually moves the tokens. |
 | `operations_program` | no | no | UncheckedAccount | address = `OPERATIONS_PROGRAM_ID`; target of the CPI. |
 | `asset_class_version_pda` | no | no | AccountLoader\<AssetClassVersion\> | seeds `["asset_class_version", config_id, version_id]`, `seeds::program = FACTORY_PROGRAM_ID`. |
-| `source_account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, source_token]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`. Read by `common::account_compliance` and `common::verify_transfer_control_mode`, written by the `set_held_amount` CPI, and forwarded to `operations`. |
-| `destination_account_compliance_pda` | no | no | UncheckedAccount | seeds `["account_compliance", mint, destination_token]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; may be empty. Read by `common::verify_transfer_control_mode` and forwarded to `operations`. |
+| `source_account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, source_token]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`. Read by `transfer_hook::compliance::account_compliance` and `transfer_hook::compliance::verify_transfer_control_mode`, written by the `set_held_amount` CPI, and forwarded to `operations`. |
+| `destination_account_compliance_pda` | no | no | UncheckedAccount | seeds `["account_compliance", mint, destination_token]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; may be empty. Read by `transfer_hook::compliance::verify_transfer_control_mode` and forwarded to `operations`. |
 | `extra_account_meta_list` | no | no | UncheckedAccount | seeds `["extra-account-metas", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; forwarded to `operations`. |
 | `mint_compliance_pda` | no | no | `AccountLoader<MintCompliance>` | seeds `["mint_compliance", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; `deactivated` must be 0 (checked by `require_active`); also forwarded to `operations` for the hook metalist. |
 | `transfer_hook_program` | no | no | UncheckedAccount | Address-constrained; target of the `set_held_amount` CPI and forwarded to `operations` for the hook metalist. |
@@ -310,12 +310,12 @@ Both source and destination are re-validated on every execution, so a destinatio
 | `system_program` | no | no | Program\<System\> | Required by `set_held_amount`'s `init_if_needed`. |
 | `event_authority`, `program` | no | no | UncheckedAccount | Added by `#[event_cpi]`. |
 
-Token-2022 resolves the full `ExtraAccountMetaList` even though the hook then bypasses its checks, so every metalist entry must be forwarded through to `operations` — see [`common.md`](common.md#module-hook_accounts).
+Token-2022 resolves the full `ExtraAccountMetaList` even though the hook then bypasses its checks, so every metalist entry must be forwarded through to `operations` — see [`transfer-hook.md`](transfer-hook.md#module-hook_accounts).
 
 ### Execution
 
 1. Run the preconditions above.
-2. Read `common::account_compliance(source)` and assert `balance >= frozen_balance + held_amount` — the pre-debit restatement of the hook's post-debit cover check (the executed `amount` is still part of `held_amount`), re-checked here because a partial freeze landing after the hold was created can shrink what the balance covers.
+2. Read `transfer_hook::compliance::account_compliance(source)` and assert `balance >= frozen_balance + held_amount` — the pre-debit restatement of the hook's post-debit cover check (the executed `amount` is still part of `held_amount`), re-checked here because a partial freeze landing after the hold was created can shrink what the balance covers.
 3. CPI `transfer-hook::set_held_amount(held_amount − amount)`, signed by `registry_writer`, and decrement `current_amount`; set `Closed` if it reaches zero. The lien is written before the transfer so the accounting is correct for anything downstream that reads it.
 4. CPI `operations::hold_transfer`, signed by `hold_authority`.
 5. Emit `HoldExecuted` via `emit_cpi!`.
@@ -351,7 +351,7 @@ No pause, deactivation or time gate — releasing only removes a restriction on 
 | `asset_configuration_pda` | no | no | Account\<AssetConfiguration\> | seeds `["asset_configuration", mint]`, `seeds::program = DEPLOY_PROGRAM_ID`. |
 | `asset_class_version_pda` | no | no | AccountLoader\<AssetClassVersion\> | seeds `["asset_class_version", config_id, version_id]`, `seeds::program = FACTORY_PROGRAM_ID`. |
 | `token_account` | no | no | UncheckedAccount | Address only — a seed component. |
-| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, token_account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`. `held_amount` read by `common::account_compliance` and written by the `set_held_amount` CPI. |
+| `account_compliance_pda` | yes | no | UncheckedAccount | seeds `["account_compliance", mint, token_account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`. `held_amount` read by `transfer_hook::compliance::account_compliance` and written by the `set_held_amount` CPI. |
 | `hold_record` | yes | no | Account\<Hold\> | seeds `["hold", mint, token_account, hold_id]`. |
 | `registry_writer` | no | no | UncheckedAccount | seeds `["registry_writer"]` (this program); signs the `set_held_amount` CPI. |
 | `transfer_hook_program` | no | no | UncheckedAccount | Address-constrained to `TRANSFER_HOOK_PROGRAM_ID`; CPI target. |
@@ -418,23 +418,23 @@ A controller-imposed hold gets its own event rather than a `controller` field on
 
 ## Linked-in helpers
 
-One reader in `common` gives every caller "balance minus every lien":
+One reader in `transfer_hook::compliance` gives every caller "balance minus every lien":
 
 ```rust
-common::account_compliance(account_compliance_pda: &AccountInfo) -> Result<AccountCompliance>
+transfer_hook::compliance::account_compliance(account_compliance_pda: &AccountInfo) -> Result<AccountCompliance>
 // .is_fully_frozen(), .frozen_balance, .held_amount, .total_locked()
 ```
 
-It reads the hook's `AccountCompliance` once — both freeze sides and the hold lien — and returns all zeroes when the record does not exist, so a caller can pass the account unconditionally and mints that never use holds or freezes keep working. `transfer-hook::execute`, `execute_hold`, the creation paths and the release paths all read through it; the result's `total_locked()` goes straight to `common::require_locked_balance_covered` — see [`docs/common.md`](common.md#function-account_compliance). It loads through `AccountLoader::try_from`, so the owner check is not skipped.
+It reads the hook's `AccountCompliance` once — both freeze sides and the hold lien — and returns all zeroes when the record does not exist, so a caller can pass the account unconditionally and mints that never use holds or freezes keep working. `transfer-hook::execute`, `execute_hold`, the creation paths and the release paths all read through it; the result's `total_locked()` goes straight to `transfer_hook::compliance::require_locked_balance_covered` — see [`docs/transfer-hook.md`](transfer-hook.md#function-account_compliance). It loads through `AccountLoader::try_from`, so the owner check is not skipped.
 
 ---
 
 ## Interaction with the rest of the workspace
 
-**`transfer-hook`.** Owns the lien: `AccountCompliance.held_amount`, written only through `set_held_amount` signed by this program's `registry_writer`. `execute` reads it from the source's `AccountCompliance` (metalist index 6, already there for the freeze and control-list checks) with `common::account_compliance` and asserts `balance_post >= frozen + held`. Holds therefore add no metalist entry: `hold` is not in the list at all.
+**`transfer-hook`.** Owns the lien: `AccountCompliance.held_amount`, written only through `set_held_amount` signed by this program's `registry_writer`. `execute` reads it from the source's `AccountCompliance` (metalist index 6, already there for the freeze and control-list checks) with `transfer_hook::compliance::account_compliance` and asserts `balance_post >= frozen + held`. Holds therefore add no metalist entry: `hold` is not in the list at all.
 
 **`operations`.** Owns the Auxiliary instruction `hold_transfer`, callable only by the `["hold_authority", mint]` PDA — see [`operations.md`](operations.md).
 
-**Every caller that forwards the hook block** (`transfer::batch_transfer`, `operations::controller_transfer`, `operations::hold_transfer`, and clients sending a bare `transfer_checked`) appends the 5 accounts of `common::HookAccounts` — see [`common.md`](common.md#module-hook_accounts).
+**Every caller that forwards the hook block** (`transfer::batch_transfer`, `operations::controller_transfer`, `operations::hold_transfer`, and clients sending a bare `transfer_checked`) appends the 5 accounts of `transfer_hook::hook_accounts::HookAccounts` — see [`transfer-hook.md`](transfer-hook.md#module-hook_accounts).
 
-**The paths the hook does not cover enforce the lien themselves.** `operations::controller_transfer` signs as the permanent delegate, which the hook exempts, and `operations::burn` / `batch_burn` fire no hook at all. All three call `common::require_hold_covered` (`balance >= held + amount`) before moving or destroying tokens, so none of them can push `held` above the balance and leave holds unexecutable. A partial freeze is deliberately *not* part of that check — see [`operations.md`](operations.md#the-hold-lien-on-these-paths).
+**The paths the hook does not cover enforce the lien themselves.** `operations::controller_transfer` signs as the permanent delegate, which the hook exempts, and `operations::burn` / `batch_burn` fire no hook at all. All three call `transfer_hook::compliance::require_hold_covered` (`balance >= held + amount`) before moving or destroying tokens, so none of them can push `held` above the balance and leave holds unexecutable. A partial freeze is deliberately *not* part of that check — see [`operations.md`](operations.md#the-hold-lien-on-these-paths).

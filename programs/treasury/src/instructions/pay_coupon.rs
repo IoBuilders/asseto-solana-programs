@@ -2,8 +2,8 @@ use anchor_lang::prelude::*;
 use anchor_spl::token_interface::{self, Mint, TokenAccount, TokenInterface, TransferChecked};
 use bond::state::{BondTerms, DayCountConvention};
 use common::{
-    pda_seeds, pda_utils, require_active, require_balance_proof, require_functionality,
-    require_not_paused, require_role, roles,
+    pda_seeds, pda_utils, require_balance_proof, require_functionality, require_not_paused,
+    require_role, roles,
 };
 use coupon::state::Coupon;
 use snapshot::state::SnapshotMerkleRoot;
@@ -12,7 +12,9 @@ use crate::errors::ErrorCode;
 use crate::events::CouponPaid;
 use crate::state::{CouponDistribution, CouponPaidMarker, TreasuryConfig};
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles as RolesCommon};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles as RolesCommon};
+use transfer_hook::compliance::require_active;
+use transfer_hook::state::MintCompliance;
 
 pub fn pay_coupon(
     mut ctx: Context<PayCoupon>,

@@ -1,6 +1,7 @@
 use anchor_lang::prelude::*;
 use common::program_ids::TRANSFER_HOOK_PROGRAM_ID;
-use common::{account_compliance, pda_seeds, pda_utils};
+use common::{pda_seeds, pda_utils};
+use transfer_hook::compliance::account_compliance;
 use transfer_hook::cpi::accounts::SetHeldAmount;
 
 use crate::errors::ErrorCode;

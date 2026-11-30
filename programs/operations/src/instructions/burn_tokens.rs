@@ -1,12 +1,14 @@
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::invoke_signed;
 use anchor_spl::token_2022::Token2022;
-use common::{pda_seeds, pda_utils, require_active, require_functionality, require_role, roles};
+use common::{pda_seeds, pda_utils, require_functionality, require_role, roles};
 use spl_token_2022_interface::extension::permissioned_burn::instruction::burn as permissioned_burn;
 
 use crate::events::ControllerRedemption;
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles as RolesCommon};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles as RolesCommon};
+use transfer_hook::compliance::{self, require_active};
+use transfer_hook::state::MintCompliance;
 
 pub fn burn<'info>(ctx: Context<'info, BurnTokens<'info>>, amount: u64) -> Result<()> {
     require_role(
@@ -25,7 +27,7 @@ pub fn burn<'info>(ctx: Context<'info, BurnTokens<'info>>, amount: u64) -> Resul
     // Token-2022 fires no transfer hook on a burn, so nothing else enforces the hold
     // lien here. Burnt tokens never come back, so a burn over the lien would leave a
     // hold permanently unexecutable.
-    common::require_hold_covered(
+    compliance::require_hold_covered(
         &ctx.accounts.token_account.to_account_info(),
         &ctx.accounts.token_account_compliance_pda,
         amount,

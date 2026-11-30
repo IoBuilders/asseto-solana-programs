@@ -15,9 +15,11 @@ One file per handler under `programs/<x>/src/instructions/<name>.rs`. The file c
 
 ```rust
 use anchor_lang::prelude::*;
-use common::{require_active, require_functionality, require_not_paused, require_role, roles};
+use common::{require_functionality, require_not_paused, require_role, roles};
 use common::program_ids as constants;
 use common::state::{AssetClassVersion, AssetConfiguration, Roles};
+use transfer_hook::compliance::require_active;
+use transfer_hook::state::MintCompliance;
 
 pub fn <name>(ctx: Context<MyAccounts>, /* args */) -> Result<()> {
     // preconditions (see §4)
@@ -65,7 +67,7 @@ Order matters, and it's consistent across the workspace:
 ```rust
 require_role(ctx.accounts.authority_roles_pda.load()?, roles::ROLE_X)?;
 require_not_paused(&ctx.accounts.mint.to_account_info())?;   // if the mint must not be paused
-require_active(ctx.accounts.mint_compliance_pda.load()?)?;   // AccountLoader<common::state::MintCompliance>, seeds ["mint_compliance", mint], seeds::program = TRANSFER_HOOK_PROGRAM_ID
+require_active(ctx.accounts.mint_compliance_pda.load()?)?;   // AccountLoader<transfer_hook::state::MintCompliance>, seeds ["mint_compliance", mint], seeds::program = TRANSFER_HOOK_PROGRAM_ID
 require_functionality(
     ctx.accounts.asset_class_version_pda.load()?,
     common::functionalities::X,
