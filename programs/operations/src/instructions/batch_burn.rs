@@ -2,13 +2,15 @@ use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::invoke_signed;
 use anchor_spl::token_2022::Token2022;
 use common::pda_utils;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles as RolesCommon};
-use common::{pda_seeds, require_active, require_functionality, require_role, roles};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles as RolesCommon};
+use common::{pda_seeds, require_functionality, require_role, roles};
 use spl_token_2022_interface::extension::permissioned_burn::instruction::burn as permissioned_burn;
 
 use crate::errors::OperationsError;
 use crate::events::ControllerRedemption;
 use common::program_ids as constants;
+use transfer_hook::compliance::{self, require_active};
+use transfer_hook::state::MintCompliance;
 
 pub fn batch_burn<'info>(
     ctx: Context<'info, BatchBurnTokens<'info>>,
@@ -53,8 +55,12 @@ pub fn batch_burn<'info>(
 
         // Same reasoning as `burn`: no transfer hook fires on a burn, so the hold
         // lien is only enforced if this instruction does it.
-        common::verify_account_compliance_pda(account_compliance_pda, &destination_key, &mint_key)?;
-        common::require_hold_covered(destination, account_compliance_pda, amount)?;
+        compliance::verify_account_compliance_pda(
+            account_compliance_pda,
+            &destination_key,
+            &mint_key,
+        )?;
+        compliance::require_hold_covered(destination, account_compliance_pda, amount)?;
 
         // ── Burn tokens (CPI to Token-2022) ────────────────────────────────
         //

@@ -40,7 +40,7 @@ amount: u64  // raw token units (accounting for decimals)
 1. `require_role(authority_roles_pda.load()?, ROLE_ISSUER)` — errors with `MissingRole` if `authority` does not hold the issuer role (or `RoleOutOfBounds` if the role id exceeds the mask)
 2. `require_active(mint_compliance_pda.load()?)` — errors if the mint has been deactivated
 3. `require_functionality(asset_class_version_pda.load()?, MINT_MINT)` — errors if the mint's asset-class version isn't finalized or doesn't enable `MINT_MINT`
-4. `common::verify_transfer_control_mode(mint_compliance.transfer_mode, &[&destination_account_compliance_pda])` — a no-op if no mode is set; otherwise errors with `NotWhitelisted` in Whitelist mode if the destination is not listed, or `Blacklisted` in Blacklist mode if it is
+4. `transfer_hook::compliance::verify_transfer_control_mode(mint_compliance.transfer_mode, &[&destination_account_compliance_pda])` — a no-op if no mode is set; otherwise errors with `NotWhitelisted` in Whitelist mode if the destination is not listed, or `Blacklisted` in Blacklist mode if it is
 5. `cap::require_within_max_supply(&mint, &max_supply_pda, asset_class_version_pda.load()?, amount)` — errors with `MaxSupplyExceeded` if `supply + amount` exceeds the stored cap. When `max_supply_pda` is empty, the outcome depends on the asset-class version's `CAP_MAX_SUPPLY` bit: a no-op if the bit is unset (the mint opted out of capping), `MaxSupplyNotSet` if it is set (the mint is meant to be capped but `set_max_supply` was never called). Runs before the snapshot CPIs so a rejected mint leaves no writes behind
 6. `invoke_signed` → `mint_to(mint, destination, mint_authority, amount)` signed with `["mint_authority", mint, bump]`
 7. Emit `Issued { mint, operator: authority, to: destination, value: amount }` via `emit_cpi!`
@@ -75,7 +75,7 @@ For each destination `i` (`0..amounts.len()`), three consecutive entries:
 | Offset | Account | Notes |
 |---|---|---|
 | `i*3` | destination token account | Writable; receives `amounts[i]` (created as the owner's ATA if missing) |
-| `i*3 + 1` | destination's `account_compliance_pda` | Not seed-constrained by Anchor (dynamic list) — re-derived and matched at runtime via `common::verify_account_compliance_pda` (always, whatever the mode), then checked against the active mode by `common::verify_transfer_control_mode` |
+| `i*3 + 1` | destination's `account_compliance_pda` | Not seed-constrained by Anchor (dynamic list) — re-derived and matched at runtime via `transfer_hook::compliance::verify_account_compliance_pda` (always, whatever the mode), then checked against the active mode by `transfer_hook::compliance::verify_transfer_control_mode` |
 | `i*3 + 2` | destination owner | Only read when the destination has to be created; a placeholder otherwise |
 
 ### Preconditions
@@ -86,7 +86,7 @@ For each destination `i` (`0..amounts.len()`), three consecutive entries:
 - `require_active(mint_compliance_pda.load()?)`
 - `require_functionality(asset_class_version_pda, MINT_MINT)` — same functionality bit as `mint`, not a separate one
 - `cap::require_within_max_supply(&mint, &max_supply_pda, asset_class_version_pda, sum(amounts))` — checked **once on the batch total**, not per destination. Equivalent to a per-destination check (the final supply is `initial + sum`, and every intermediate undershoots it) but pays the mint's TLV unpack once instead of `N` times, and fails before any CPI is issued. When `max_supply_pda` is empty it's a no-op if the asset-class version leaves `CAP_MAX_SUPPLY` unset, and errors with `MaxSupplyNotSet` if that bit is set. The sum itself is folded with `checked_add` and errors with `AmountOverflow` if it overflows `u64`
-- **Every** destination's `account_compliance_pda` is re-derived (`AccountCompliancePdaMismatch` if the passed PDA isn't the one derived for that destination), then all of them are passed in one call to `common::verify_transfer_control_mode(mint_compliance.transfer_mode, &[..])` — the same mode-aware check `mint` runs: a no-op if no mode is set, otherwise `NotWhitelisted` in Whitelist mode if any destination is not listed, or `Blacklisted` in Blacklist mode if any is. Both run for the whole batch before the first `mint_to` CPI, so a single ineligible destination fails the instruction without minting to anyone.
+- **Every** destination's `account_compliance_pda` is re-derived (`AccountCompliancePdaMismatch` if the passed PDA isn't the one derived for that destination), then all of them are passed in one call to `transfer_hook::compliance::verify_transfer_control_mode(mint_compliance.transfer_mode, &[..])` — the same mode-aware check `mint` runs: a no-op if no mode is set, otherwise `NotWhitelisted` in Whitelist mode if any destination is not listed, or `Blacklisted` in Blacklist mode if any is. Both run for the whole batch before the first `mint_to` CPI, so a single ineligible destination fails the instruction without minting to anyone.
 
 ### Accounts
 

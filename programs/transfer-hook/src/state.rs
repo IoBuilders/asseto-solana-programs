@@ -1,11 +1,16 @@
 use anchor_lang::prelude::*;
-use common::state::{
-    discriminators_eq, AccountCompliance as AccountComplianceCommon,
-    MintCompliance as MintComplianceCommon, ACCOUNT_COMPLIANCE_RESERVED_BYTES,
-    COMPLIANCE_LAYOUT_VERSION, MINT_COMPLIANCE_RESERVED_BYTES,
-};
+use common::CommonError;
 
-#[account(zero_copy, discriminator = MintComplianceCommon::DISCRIMINATOR)]
+pub const COMPLIANCE_LAYOUT_VERSION: u8 = 1;
+
+pub const TRANSFER_MODE_NONE: u8 = 0;
+pub const TRANSFER_MODE_WHITELIST: u8 = 1;
+pub const TRANSFER_MODE_BLACKLIST: u8 = 2;
+
+pub const MINT_COMPLIANCE_RESERVED_BYTES: usize = 128;
+pub const ACCOUNT_COMPLIANCE_RESERVED_BYTES: usize = 64;
+
+#[account(zero_copy)]
 #[repr(C)]
 pub struct MintCompliance {
     pub mint: Pubkey,
@@ -18,7 +23,7 @@ pub struct MintCompliance {
     pub _reserved: [u8; MINT_COMPLIANCE_RESERVED_BYTES],
 }
 
-#[account(zero_copy, discriminator = AccountComplianceCommon::DISCRIMINATOR)]
+#[account(zero_copy)]
 #[repr(C)]
 pub struct AccountCompliance {
     pub mint: Pubkey,
@@ -34,11 +39,34 @@ pub struct AccountCompliance {
 }
 
 impl MintCompliance {
-    pub const SPACE: usize = MintComplianceCommon::SPACE;
+    pub const SPACE: usize = 8 + core::mem::size_of::<Self>();
+
+    pub fn is_deactivated(&self) -> bool {
+        self.deactivated != 0
+    }
+
+    pub fn is_transfer_hook_execute_enabled(&self) -> bool {
+        self.transfer_hook_execute_enabled != 0
+    }
 }
 
 impl AccountCompliance {
-    pub const SPACE: usize = AccountComplianceCommon::SPACE;
+    pub const SPACE: usize = 8 + core::mem::size_of::<Self>();
+
+    pub fn is_in_control_list(&self) -> bool {
+        self.in_control_list != 0
+    }
+
+    pub fn is_fully_frozen(&self) -> bool {
+        self.fully_frozen != 0
+    }
+
+    /// Partial freeze + holds: the part of the balance the holder cannot spend.
+    pub fn total_locked(&self) -> Result<u64> {
+        self.frozen_balance
+            .checked_add(self.held_amount)
+            .ok_or(error!(CommonError::InsufficientUnfrozenBalance))
+    }
 }
 
 /// `load_init` only succeeds on a record `init_if_needed` has just created (its
@@ -61,88 +89,47 @@ pub(crate) fn load_or_init_account_compliance<'a, 'info>(
     }
 }
 
-const _: () = assert!(
-    size_of::<MintCompliance>() == size_of::<MintComplianceCommon>(),
-    "transfer-hook::MintCompliance and common::state::MintCompliance have diverged — update both together",
-);
-
-const _: () = assert!(
-    discriminators_eq(
-        <MintCompliance as Discriminator>::DISCRIMINATOR,
-        <MintComplianceCommon as Discriminator>::DISCRIMINATOR
-    ),
-    "transfer-hook::MintCompliance and common::state::MintCompliance discriminators have diverged",
-);
-
-const _: () = assert!(
-    size_of::<AccountCompliance>() == size_of::<AccountComplianceCommon>(),
-    "transfer-hook::AccountCompliance and common::state::AccountCompliance have diverged — update both together",
-);
-
-const _: () = assert!(
-    discriminators_eq(
-        <AccountCompliance as Discriminator>::DISCRIMINATOR,
-        <AccountComplianceCommon as Discriminator>::DISCRIMINATOR
-    ),
-    "transfer-hook::AccountCompliance and common::state::AccountCompliance discriminators have diverged",
-);
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::mem::{offset_of, size_of};
 
-    /// Writes each struct through the hook's type and reads it back through the
-    /// `common` mirror, so a reordered field fails here rather than misparsing
-    /// on-chain (the size assert alone can't catch a same-size swap).
     #[test]
-    fn mint_compliance_mirror_reads_the_same_layout() {
-        let mut record = MintCompliance {
-            mint: Pubkey::new_unique(),
-            version: 1,
-            bump: 254,
-            deactivated: 1,
-            transfer_mode: 2,
-            transfer_hook_execute_enabled: 1,
-            _padding: [0; 3],
-            _reserved: [0; MINT_COMPLIANCE_RESERVED_BYTES],
-        };
-        record._reserved[MINT_COMPLIANCE_RESERVED_BYTES - 1] = 0xAB;
-
-        let mirrored: &MintComplianceCommon = bytemuck::from_bytes(bytemuck::bytes_of(&record));
-
-        assert_eq!(mirrored.mint, record.mint);
-        assert_eq!(mirrored.version, record.version);
-        assert_eq!(mirrored.bump, record.bump);
-        assert!(mirrored.is_deactivated());
-        assert_eq!(mirrored.transfer_mode, record.transfer_mode);
-        assert!(mirrored.is_transfer_hook_execute_enabled());
-        assert_eq!(mirrored._reserved, record._reserved);
+    fn mint_compliance_layout_is_pinned() {
+        assert_eq!(offset_of!(MintCompliance, mint), 0);
+        assert_eq!(offset_of!(MintCompliance, version), 32);
+        assert_eq!(offset_of!(MintCompliance, bump), 33);
+        assert_eq!(offset_of!(MintCompliance, deactivated), 34);
+        assert_eq!(offset_of!(MintCompliance, transfer_mode), 35);
+        assert_eq!(
+            offset_of!(MintCompliance, transfer_hook_execute_enabled),
+            36
+        );
+        assert_eq!(offset_of!(MintCompliance, _reserved), 40);
+        assert_eq!(size_of::<MintCompliance>(), 168);
+        assert_eq!(MintCompliance::SPACE, 176);
+        assert_eq!(
+            MintCompliance::DISCRIMINATOR,
+            &[170, 49, 174, 72, 169, 245, 200, 188]
+        );
     }
 
     #[test]
-    fn account_compliance_mirror_reads_the_same_layout() {
-        let record = AccountCompliance {
-            mint: Pubkey::new_unique(),
-            token_account: Pubkey::new_unique(),
-            frozen_balance: 0x1122_3344_5566_7788,
-            held_amount: 0x99AA_BBCC_DDEE_FF00,
-            version: 1,
-            bump: 253,
-            in_control_list: 1,
-            fully_frozen: 0,
-            _padding: [0; 4],
-            _reserved: [0; ACCOUNT_COMPLIANCE_RESERVED_BYTES],
-        };
-
-        let mirrored: &AccountComplianceCommon = bytemuck::from_bytes(bytemuck::bytes_of(&record));
-
-        assert_eq!(mirrored.mint, record.mint);
-        assert_eq!(mirrored.token_account, record.token_account);
-        assert_eq!(mirrored.frozen_balance, record.frozen_balance);
-        assert_eq!(mirrored.held_amount, record.held_amount);
-        assert_eq!(mirrored.version, record.version);
-        assert_eq!(mirrored.bump, record.bump);
-        assert!(mirrored.is_in_control_list());
-        assert!(!mirrored.is_fully_frozen());
+    fn account_compliance_layout_is_pinned() {
+        assert_eq!(offset_of!(AccountCompliance, mint), 0);
+        assert_eq!(offset_of!(AccountCompliance, token_account), 32);
+        assert_eq!(offset_of!(AccountCompliance, frozen_balance), 64);
+        assert_eq!(offset_of!(AccountCompliance, held_amount), 72);
+        assert_eq!(offset_of!(AccountCompliance, version), 80);
+        assert_eq!(offset_of!(AccountCompliance, bump), 81);
+        assert_eq!(offset_of!(AccountCompliance, in_control_list), 82);
+        assert_eq!(offset_of!(AccountCompliance, fully_frozen), 83);
+        assert_eq!(offset_of!(AccountCompliance, _reserved), 88);
+        assert_eq!(size_of::<AccountCompliance>(), 152);
+        assert_eq!(AccountCompliance::SPACE, 160);
+        assert_eq!(
+            AccountCompliance::DISCRIMINATOR,
+            &[14, 187, 211, 209, 190, 110, 11, 232]
+        );
     }
 }

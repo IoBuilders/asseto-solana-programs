@@ -1,13 +1,13 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token_interface::Mint;
-use common::{
-    pda_seeds, require_active, require_functionality, require_not_paused, require_role, roles,
-};
+use common::{pda_seeds, require_functionality, require_not_paused, require_role, roles};
 
 use crate::events::PaymentTokenSet;
 use crate::state::TreasuryConfig;
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles as RolesCommon};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles as RolesCommon};
+use transfer_hook::compliance::require_active;
+use transfer_hook::state::MintCompliance;
 
 pub fn set_payment_token(ctx: Context<SetPaymentToken>) -> Result<()> {
     // ── Auth + state checks ──────────────────────────────────────────────────

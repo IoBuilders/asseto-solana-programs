@@ -1,6 +1,8 @@
 use anchor_lang::prelude::*;
 
+pub mod compliance;
 pub mod errors;
+pub mod hook_accounts;
 pub mod instructions;
 pub mod state;
 

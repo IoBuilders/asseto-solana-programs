@@ -2,12 +2,14 @@ use anchor_lang::prelude::*;
 use anchor_spl::token_2022::Token2022;
 use anchor_spl::token_interface::{Mint, TokenAccount};
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance};
-use common::{
-    account_compliance, pda_seeds, pda_utils, require_active, require_functionality,
-    require_locked_balance_covered, require_not_paused, verify_transfer_control_mode, CommonError,
-};
+use common::state::{AssetClassVersion, AssetConfiguration};
+use common::{pda_seeds, pda_utils, require_functionality, require_not_paused, CommonError};
 use operations::cpi::accounts::HoldTransfer;
+use transfer_hook::compliance::{
+    account_compliance, require_active, require_locked_balance_covered,
+    verify_transfer_control_mode,
+};
+use transfer_hook::state::MintCompliance;
 
 use crate::errors::ErrorCode;
 use crate::events::HoldExecuted;
@@ -224,9 +226,9 @@ pub struct ExecuteHold<'info> {
     )]
     pub asset_class_version_pda: AccountLoader<'info, AssetClassVersion>,
 
-    /// CHECK: seeds verified; owner and discriminator checked by the common readers
-    /// (locks + control list); written by the transfer-hook::set_held_amount CPI and
-    /// forwarded to operations.
+    /// CHECK: seeds verified; owner and discriminator checked by
+    /// transfer_hook::compliance (account_compliance + verify_transfer_control_mode);
+    /// written by the transfer-hook::set_held_amount CPI and forwarded to operations.
     #[account(
         mut,
         seeds = [pda_seeds::ACCOUNT_COMPLIANCE, mint.key().as_ref(), source_token.key().as_ref()],
@@ -236,7 +238,7 @@ pub struct ExecuteHold<'info> {
     pub source_account_compliance_pda: UncheckedAccount<'info>,
 
     /// CHECK: seeds verified; may be empty (nothing recorded). Owner and discriminator
-    /// checked by common::verify_transfer_control_mode; forwarded to operations.
+    /// checked by transfer_hook::compliance::verify_transfer_control_mode; forwarded to operations.
     #[account(
         seeds = [pda_seeds::ACCOUNT_COMPLIANCE, mint.key().as_ref(), destination_token.key().as_ref()],
         seeds::program = constants::TRANSFER_HOOK_PROGRAM_ID,

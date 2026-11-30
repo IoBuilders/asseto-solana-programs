@@ -1,22 +1,22 @@
 use anchor_lang::prelude::*;
 use common::program_ids::OPERATIONS_PROGRAM_ID;
-use common::{
-    account_compliance, pda_seeds, pda_utils, require_locked_balance_covered,
-    verify_transfer_control_mode, CommonError,
-};
+use common::{pda_seeds, pda_utils, CommonError};
 use spl_token_2022_interface::extension::{
     transfer_hook::TransferHookAccount, BaseStateWithExtensions, StateWithExtensions,
 };
 use spl_token_2022_interface::state::Account as TokenAccountState;
 
+use crate::compliance::{
+    account_compliance, require_locked_balance_covered, verify_transfer_control_mode,
+};
 use crate::errors::TransferHookError;
 use crate::state::MintCompliance;
 
 pub fn execute<'info>(ctx: Context<'info, Execute<'info>>, _amount: u64) -> Result<()> {
     require_transferring(&ctx.accounts.source_token.to_account_info())?;
 
-    // SECURITY: only operations::controller_transfer can present the
-    // permanent_delegate PDA as the transfer authority (Token-2022 verifies the
+    // SECURITY: only operations (controller_transfer, hold_transfer) can present
+    // the permanent_delegate PDA as the transfer authority (Token-2022 verifies the
     // authority signed, and only operations can invoke_signed those seeds), so
     // this bypass of the compliance suite is unreachable by a normal holder.
     if pda_utils::is_caller_pda(
@@ -101,7 +101,7 @@ pub struct Execute<'info> {
     pub mint_compliance_pda: AccountLoader<'info, MintCompliance>,
 
     /// CHECK: Source compliance record (index 6); may be empty (nothing recorded). Owner
-    /// and discriminator checked by the common readers.
+    /// and discriminator checked by compliance::account_compliance.
     #[account(
         seeds = [pda_seeds::ACCOUNT_COMPLIANCE, mint.key().as_ref(), source_token.key().as_ref()],
         bump,
@@ -109,7 +109,7 @@ pub struct Execute<'info> {
     pub source_account_compliance_pda: UncheckedAccount<'info>,
 
     /// CHECK: Destination compliance record (index 7); may be empty (nothing recorded).
-    /// Owner and discriminator checked by common::in_control_list.
+    /// Owner and discriminator checked by compliance::in_control_list.
     #[account(
         seeds = [pda_seeds::ACCOUNT_COMPLIANCE, mint.key().as_ref(), destination_token.key().as_ref()],
         bump,

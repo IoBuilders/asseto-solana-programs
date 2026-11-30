@@ -1,10 +1,9 @@
 use anchor_lang::prelude::*;
 use common::pda_seeds;
 use common::program_ids::TRANSFER_CONTROL_PROGRAM_ID;
-use common::state::{TRANSFER_MODE_BLACKLIST, TRANSFER_MODE_WHITELIST};
 
 use crate::errors::TransferHookError;
-use crate::state::MintCompliance;
+use crate::state::{MintCompliance, TRANSFER_MODE_BLACKLIST, TRANSFER_MODE_WHITELIST};
 
 pub fn set_transfer_mode(ctx: Context<SetTransferMode>, transfer_mode: u8) -> Result<()> {
     require!(

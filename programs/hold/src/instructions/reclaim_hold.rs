@@ -83,8 +83,9 @@ pub struct ReclaimHold<'info> {
     /// CHECK: Address only — seed component; tied to the hold by the `hold_record` seeds.
     pub token_account: UncheckedAccount<'info>,
 
-    /// CHECK: seeds verified; owner and discriminator checked by common::account_compliance;
-    /// written by the transfer-hook::set_held_amount CPI.
+    /// CHECK: seeds verified; owner and discriminator checked by
+    /// transfer_hook::compliance::account_compliance; written by the
+    /// transfer-hook::set_held_amount CPI.
     #[account(
         mut,
         seeds = [pda_seeds::ACCOUNT_COMPLIANCE, mint.key().as_ref(), token_account.key().as_ref()],

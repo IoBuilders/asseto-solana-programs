@@ -9,6 +9,7 @@ dependencies = [
  "anchor-lang",
  "bytemuck",
  "common",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -349,6 +350,7 @@ version = "0.1.0"
 dependencies = [
  "anchor-lang",
  "common",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -439,6 +441,7 @@ dependencies = [
  "anchor-lang",
  "common",
  "spl-token-2022-interface 3.0.1",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -528,6 +531,7 @@ dependencies = [
  "anchor-spl",
  "common",
  "snapshot",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -704,6 +708,7 @@ version = "0.1.0"
 dependencies = [
  "anchor-lang",
  "common",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -999,6 +1004,7 @@ dependencies = [
  "solana-system-interface 3.3.0",
  "spl-token-2022-interface 3.0.1",
  "spl-token-metadata-interface 1.0.1",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -1011,6 +1017,7 @@ dependencies = [
  "common",
  "snapshot",
  "spl-token-2022-interface 3.0.1",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -1019,6 +1026,7 @@ version = "0.1.0"
 dependencies = [
  "anchor-lang",
  "common",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -1086,6 +1094,7 @@ dependencies = [
  "snapshot",
  "solana-instructions-sysvar 4.0.0",
  "spl-token-2022-interface 3.0.1",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -1125,6 +1134,7 @@ dependencies = [
  "anchor-spl",
  "common",
  "spl-token-2022-interface 3.0.1",
+ "transfer-hook",
 ]
 
 [[package]]
@@ -2694,6 +2704,7 @@ dependencies = [
  "common",
  "coupon",
  "snapshot",
+ "transfer-hook",
 ]
 
 [[package]]

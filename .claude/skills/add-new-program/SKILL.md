@@ -23,7 +23,7 @@ programs/<name>/
 
 There is no per-program `constants.rs` (the sole exception is `transfer-hook`, which keeps one for instruction *discriminators*, not program IDs — see `docs/transfer-hook.md`).
 
-`Cargo.toml` should mirror an existing sibling (e.g. `pause/Cargo.toml` for a simple program, `transfer-control/Cargo.toml` if you need `init_if_needed`): `anchor-lang` with `event-cpi` (+ `init-if-needed` if any instruction uses that constraint), `anchor-spl`, `spl-token-2022` with `no-entrypoint`, and `common` for shared helpers.
+`Cargo.toml` should mirror an existing sibling (e.g. `pause/Cargo.toml` for a simple program, `transfer-control/Cargo.toml` if you need `init_if_needed`): `anchor-lang` with `event-cpi` (+ `init-if-needed` if any instruction uses that constraint), `anchor-spl`, `spl-token-2022` with `no-entrypoint`, and `common` for shared helpers. If any instruction reads compliance (`require_active`, …), also `transfer-hook` with `features = ["cpi"]` and `"transfer-hook/idl-build"` in the `idl-build` feature — see `docs/transfer-hook.md` (*Using the registry from another program*).
 
 Pick a unique program ID via `solana-keygen new -o target/deploy/<name>-keypair.json` and put it in `declare_id!` in `lib.rs`.
 

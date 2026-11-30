@@ -1,12 +1,13 @@
 use crate::events::Deactivated;
 use anchor_lang::prelude::*;
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles};
 use common::{
-    pda_seeds, pda_utils, require_active, require_functionality, require_not_paused, require_role,
-    roles,
+    pda_seeds, pda_utils, require_functionality, require_not_paused, require_role, roles,
 };
+use transfer_hook::compliance::require_active;
 use transfer_hook::cpi::accounts::SetDeactivated;
+use transfer_hook::state::MintCompliance;
 
 pub fn deactivate(ctx: Context<Deactivate>) -> Result<()> {
     require_role(

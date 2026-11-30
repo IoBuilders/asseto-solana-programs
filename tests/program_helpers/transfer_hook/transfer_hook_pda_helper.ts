@@ -51,7 +51,7 @@ export type MintCompliance = {
 };
 
 // Byte offsets in the account data (8-byte discriminator + struct offset). Pinned by
-// the layout tests in common/src/state/compliance.rs.
+// the layout tests in transfer-hook/src/state.rs.
 const MINT_COMPLIANCE_DEACTIVATED_OFFSET = 8 + 34;
 const MINT_COMPLIANCE_TRANSFER_MODE_OFFSET = 8 + 35;
 const MINT_COMPLIANCE_TRANSFER_HOOK_EXECUTE_OFFSET = 8 + 36;
@@ -130,7 +130,7 @@ export type AccountCompliance = {
 };
 
 // Byte offsets in the account data (8-byte discriminator + struct offset). Pinned by
-// the layout tests in common/src/state/compliance.rs.
+// the layout tests in transfer-hook/src/state.rs.
 const ACCOUNT_COMPLIANCE_SPACE = 160;
 const ACCOUNT_COMPLIANCE_MINT_OFFSET = 8 + 0;
 const ACCOUNT_COMPLIANCE_TOKEN_ACCOUNT_OFFSET = 8 + 32;

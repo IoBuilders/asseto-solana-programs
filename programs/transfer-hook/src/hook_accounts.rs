@@ -15,12 +15,20 @@ pub struct HookAccounts<'a, 'info> {
 
 impl<'a, 'info> HookAccounts<'a, 'info> {
     pub fn ordered(&self) -> [&'a AccountInfo<'info>; HOOK_FORWARDED_ACCOUNT_COUNT] {
+        // Destructured so a new field fails to compile until it is placed here.
+        let Self {
+            extra_account_meta_list,
+            transfer_hook_program,
+            mint_compliance_pda,
+            source_account_compliance_pda,
+            destination_account_compliance_pda,
+        } = *self;
         [
-            self.extra_account_meta_list,
-            self.transfer_hook_program,
-            self.mint_compliance_pda,
-            self.source_account_compliance_pda,
-            self.destination_account_compliance_pda,
+            extra_account_meta_list,
+            transfer_hook_program,
+            mint_compliance_pda,
+            source_account_compliance_pda,
+            destination_account_compliance_pda,
         ]
     }
 

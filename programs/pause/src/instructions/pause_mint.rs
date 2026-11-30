@@ -2,12 +2,14 @@ use crate::events::Paused;
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::invoke_signed;
 use anchor_spl::token_2022::Token2022;
-use common::{pda_seeds, require_active};
+use common::pda_seeds;
 use common::{pda_utils, require_functionality, require_role, roles};
 use spl_token_2022_interface::extension::pausable::instruction::pause as spl_pause;
 
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles};
+use transfer_hook::compliance::require_active;
+use transfer_hook::state::MintCompliance;
 
 pub fn pause(ctx: Context<PauseMint>) -> Result<()> {
     // ── Verify caller holds the pauser role ──────────────────────────────────

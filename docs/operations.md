@@ -171,7 +171,7 @@ Beyond the hold lien, `controller_transfer` does **not** check pause, control li
 1. `require_role(authority_roles_pda.load()?, ROLE_CONTROLLER)`
 2. `require_active(mint_compliance_pda.load()?)` + `require_functionality(OPERATIONS_CONTROLLER_TRANSFER)`
 3. Read `decimals` off the mint (needed for `transfer_checked`)
-4. `invoke_signed` → `transfer_checked(from, mint, to, operations_authority, amount, decimals)` signed with `["permanent_delegate", mint, bump]`, with the hook accounts appended in metalist order via `common::HookAccounts` — this order is load-bearing, independent of the order the accounts are declared in the struct, and shared with every other caller that forwards the block (see [`docs/common.md`](common.md#module-hook_accounts))
+4. `invoke_signed` → `transfer_checked(from, mint, to, operations_authority, amount, decimals)` signed with `["permanent_delegate", mint, bump]`, with the hook accounts appended in metalist order via `transfer_hook::hook_accounts::HookAccounts` — this order is load-bearing, independent of the order the accounts are declared in the struct, and shared with every other caller that forwards the block (see [`docs/transfer-hook.md`](transfer-hook.md#module-hook_accounts))
 5. Emit `ControllerTransferred` via `emit_cpi!`
 
 `PermissionedBurn` constrains burning only — it places no requirement on transfers, so `controller_transfer` needs no permissioned-burn signer.
@@ -207,14 +207,14 @@ Same shape as `controller_transfer` minus the role, event, and functionality acc
 | `from` | yes | no | UncheckedAccount | Source token account; debited |
 | `to` | yes | no | UncheckedAccount | Destination token account; credited |
 | `operations_authority` | no | no | UncheckedAccount | seeds `["permanent_delegate", mint]`; signs the transfer CPI |
-| *hook block* | no | no | — | The 5 accounts of `common::HookAccounts`, forwarded verbatim |
+| *hook block* | no | no | — | The 5 accounts of `transfer_hook::hook_accounts::HookAccounts`, forwarded verbatim |
 | `token_2022_program` | no | no | Program<Token2022> | |
 
 ### Execution
 
 1. Verify `hold_authority` is `hold`'s PDA for this mint.
 2. Read `decimals` off the mint.
-3. `invoke_signed` → `transfer_checked(from, mint, to, operations_authority, amount, decimals)` signed with `["permanent_delegate", mint, bump]`, with the hook block appended via `common::HookAccounts`.
+3. `invoke_signed` → `transfer_checked(from, mint, to, operations_authority, amount, decimals)` signed with `["permanent_delegate", mint, bump]`, with the hook block appended via `transfer_hook::hook_accounts::HookAccounts`.
 
 No event: `hold::execute_hold` emits `HoldExecuted`, which carries everything an indexer needs, and a second event here would double-count the same movement.
 
@@ -222,7 +222,7 @@ No event: `hold::execute_hold` emits `HoldExecuted`, which carries everything an
 
 ## The hold lien on these paths
 
-`burn`, `batch_burn` and `controller_transfer` all reduce a holder's balance without the transfer hook enforcing anything: the two burns fire no hook at all (Token-2022 invokes transfer hooks on transfers only), and `controller_transfer` signs as the `permanent_delegate` PDA, which `transfer-hook::execute` exempts from every check. Each therefore calls `common::require_hold_covered` itself, asserting `balance >= held + amount` before the CPI.
+`burn`, `batch_burn` and `controller_transfer` all reduce a holder's balance without the transfer hook enforcing anything: the two burns fire no hook at all (Token-2022 invokes transfer hooks on transfers only), and `controller_transfer` signs as the `permanent_delegate` PDA, which `transfer-hook::execute` exempts from every check. Each therefore calls `transfer_hook::compliance::require_hold_covered` itself, asserting `balance >= held + amount` before the CPI.
 
 Without it, any of the three could leave `held` above the balance. The hook's cover check (`balance_post >= frozen + held`) would then reject **every** transfer out of that account — `hold::execute_hold` included — until the escrows released or the holds expired. A burn is worse still: the tokens are gone, so the hold could never be executed at all, only released or reclaimed.
 

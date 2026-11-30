@@ -20,7 +20,7 @@ This program holds no state of its own. Both pieces of state live in the transfe
 
 Each instruction validates, then writes through a CPI signed by this program's `["registry_writer"]` PDA — the only writer the hook accepts for those fields (the same pattern `deactivate` and `freeze` use). Membership is the **flag**, not the existence of a record: an `AccountCompliance` can exist because the account is frozen, and an absent record means "not in the list". The record is never closed.
 
-Enforcement is read-side and lives in `common::verify_transfer_control_mode` (see [`common.md`](common.md#function-verify_transfer_control_mode)), called by `transfer-hook::execute`, `mint::mint`, `mint::batch_mint` and `hold::execute_hold`. None of them depends on this crate.
+Enforcement is read-side and lives in `transfer_hook::compliance::verify_transfer_control_mode` (see [`transfer-hook.md`](transfer-hook.md#function-verify_transfer_control_mode)), called by `transfer-hook::execute`, `mint::mint`, `mint::batch_mint` and `hold::execute_hold`. None of them depends on this crate.
 
 ---
 
@@ -47,7 +47,7 @@ pub enum TransferControlError {
 }
 ```
 
-The enforcement errors `NotWhitelisted` / `Blacklisted` live in `common::CommonError`, raised by `common::verify_transfer_control_mode`. Each mode fails with its own error because the failure condition is opposite: Whitelist rejects an account that is *missing* from the list, Blacklist one that is *present*.
+The enforcement errors `NotWhitelisted` / `Blacklisted` live in `common::CommonError`, raised by `transfer_hook::compliance::verify_transfer_control_mode`. Each mode fails with its own error because the failure condition is opposite: Whitelist rejects an account that is *missing* from the list, Blacklist one that is *present*.
 
 ---
 
@@ -142,7 +142,7 @@ Takes a token account out of the control list: clears `in_control_list` on its `
 - `require_role(ROLE_CONTROL_LIST)` — the `authority` caller must sign and hold `ROLE_CONTROL_LIST` on this mint.
 - `require_not_paused`, `require_active`
 - `require_functionality(TRANSFER_CONTROL_REMOVE_FROM_CONTROL_LIST)` — the mint's asset-class version must be finalized and have the `TRANSFER_CONTROL_REMOVE_FROM_CONTROL_LIST` functionality bit enabled.
-- `common::in_control_list(account_compliance_pda)`, else `AccountNotInControlList`.
+- `transfer_hook::compliance::in_control_list(account_compliance_pda)`, else `AccountNotInControlList`.
 
 ### Accounts
 

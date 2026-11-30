@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use common::state::{TRANSFER_MODE_BLACKLIST, TRANSFER_MODE_WHITELIST};
+use transfer_hook::state::{TRANSFER_MODE_BLACKLIST, TRANSFER_MODE_WHITELIST};
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, InitSpace)]
 pub enum TransferMode {

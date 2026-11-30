@@ -1,10 +1,11 @@
 use anchor_lang::prelude::*;
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles};
 use common::{
-    freeze_status, pda_seeds, require_active, require_functionality, require_not_paused,
-    require_role, roles, verify_account_compliance_pda, CommonError,
+    pda_seeds, require_functionality, require_not_paused, require_role, roles, CommonError,
 };
+use transfer_hook::compliance::{freeze_status, require_active, verify_account_compliance_pda};
+use transfer_hook::state::MintCompliance;
 
 use crate::errors::ErrorCode;
 use crate::events::AccountFrozen;

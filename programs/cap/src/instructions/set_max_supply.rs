@@ -1,8 +1,6 @@
 use anchor_lang::prelude::*;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles};
-use common::{
-    pda_seeds, require_active, require_functionality, require_not_paused, require_role, roles,
-};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles};
+use common::{pda_seeds, require_functionality, require_not_paused, require_role, roles};
 use spl_token_2022_interface::extension::StateWithExtensions;
 use spl_token_2022_interface::state::Mint;
 
@@ -10,6 +8,8 @@ use crate::errors::ErrorCode;
 use crate::events::MaxSupplySet;
 use crate::state::MaxSupply;
 use common::program_ids as constants;
+use transfer_hook::compliance::require_active;
+use transfer_hook::state::MintCompliance;
 
 pub fn set_max_supply(ctx: Context<SetMaxSupply>, max_supply: u64) -> Result<()> {
     require_role(ctx.accounts.authority_roles_pda.load()?, roles::ROLE_CAP)?;

@@ -1,5 +1,6 @@
 use anchor_lang::prelude::*;
-use common::{account_compliance, CommonError};
+use common::CommonError;
+use transfer_hook::compliance::account_compliance;
 
 use crate::errors::ErrorCode;
 use crate::state::{Hold, HoldPosition, HoldStatus};

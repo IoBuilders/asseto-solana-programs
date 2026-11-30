@@ -1,9 +1,9 @@
 use anchor_lang::prelude::*;
 use common::program_ids as constants;
-use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance, Roles};
-use common::{
-    pda_seeds, require_active, require_functionality, require_not_paused, require_role, roles,
-};
+use common::state::{AssetClassVersion, AssetConfiguration, Roles};
+use common::{pda_seeds, require_functionality, require_not_paused, require_role, roles};
+use transfer_hook::compliance::require_active;
+use transfer_hook::state::MintCompliance;
 
 use crate::events::AccountAddedToControlList;
 use crate::registry::RegistryWriter;
@@ -79,7 +79,7 @@ pub struct AddToControlList<'info> {
     pub mint_compliance_pda: AccountLoader<'info, MintCompliance>,
 
     /// CHECK: Address verified by seeds/bump; may be empty (nothing recorded). Owner and
-    /// discriminator checked by common::in_control_list; created/written by the
+    /// discriminator checked by transfer_hook::compliance::in_control_list; created/written by the
     /// transfer-hook::set_in_control_list CPI.
     #[account(
         mut,

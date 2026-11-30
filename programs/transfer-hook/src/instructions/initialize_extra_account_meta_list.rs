@@ -5,16 +5,16 @@ use spl_tlv_account_resolution::{
 use spl_transfer_hook_interface::instruction::ExecuteInstruction;
 
 use crate::errors::TransferHookError;
-use crate::state::MintCompliance;
+use crate::hook_accounts::HOOK_FORWARDED_ACCOUNT_COUNT;
+use crate::state::{MintCompliance, COMPLIANCE_LAYOUT_VERSION};
 use common::pda_seeds;
 use common::program_ids::DEPLOY_PROGRAM_ID;
-use common::state::COMPLIANCE_LAYOUT_VERSION;
 
-/// Number of extra account metas produced by `initialize_extra_account_meta_list`.
-/// Keep in sync with the `metas` vec length in the handler, and with
-/// `common::HOOK_FORWARDED_ACCOUNT_COUNT`, which is this plus the two accounts
-/// Token-2022 requires on top (the metalist itself and the hook program).
 const EXTRA_ACCOUNT_META_COUNT: usize = 3;
+
+// Callers of transfer_checked append the metalist account and the hook program
+// on top of its entries.
+const _: () = assert!(HOOK_FORWARDED_ACCOUNT_COUNT == EXTRA_ACCOUNT_META_COUNT + 2);
 
 pub fn initialize_extra_account_meta_list(
     ctx: Context<InitializeExtraAccountMetaList>,
@@ -29,7 +29,7 @@ pub fn initialize_extra_account_meta_list(
         record.transfer_hook_execute_enabled = transfer_hook_execute_enabled as u8;
     }
     let mint_compliance_pda = ctx.accounts.mint_compliance_pda.key();
-    let metas = vec![
+    let metas: [ExtraAccountMeta; EXTRA_ACCOUNT_META_COUNT] = [
         ExtraAccountMeta::new_with_pubkey(&mint_compliance_pda, false, false)?,
         ExtraAccountMeta::new_with_seeds(
             &[
