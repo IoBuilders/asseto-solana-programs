@@ -2,6 +2,15 @@ import { PublicKey } from "@solana/web3.js";
 import { DEPLOY_PROGRAM_ID } from "../../utils/address_utils";
 import { getDeployProgram } from "./deploy_instruction_helper";
 
+// ── mint PDA ─────────────────────────────────────────────────────────────────────────────
+
+export function mintPda(deployer: PublicKey, salt: Uint8Array): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("mint"), deployer.toBuffer(), Buffer.from(salt)],
+    DEPLOY_PROGRAM_ID
+  )[0];
+}
+
 // ── asset_configuration PDA ─────────────────────────────────────────────────────────────
 
 export async function getAssetConfiguration(mint: PublicKey) {

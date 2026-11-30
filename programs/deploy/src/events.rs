@@ -4,6 +4,7 @@ use anchor_lang::prelude::*;
 pub struct MintDeployed {
     pub mint: Pubkey,
     pub deployer: Pubkey,
+    pub salt: [u8; 32],
     pub decimals: u8,
     pub name: String,
     pub symbol: String,

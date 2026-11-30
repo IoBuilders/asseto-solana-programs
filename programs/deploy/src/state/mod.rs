@@ -10,6 +10,8 @@ pub struct AssetConfiguration {
     pub asset_class_config_id: u64,
     pub asset_class_version_id: u64,
     pub bump: u8,
+    pub salt: [u8; 32],
+    pub deployer: Pubkey,
 }
 
 const _: () = assert!(

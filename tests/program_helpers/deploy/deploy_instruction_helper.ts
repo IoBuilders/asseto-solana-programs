@@ -1,4 +1,5 @@
 import { Keypair, PublicKey, SYSVAR_RENT_PUBKEY } from "@solana/web3.js";
+import { createHash, randomUUID } from "crypto";
 import {
   DEPLOY_PROGRAM_ID,
   SYSTEM_PROGRAM_ID,
@@ -11,7 +12,7 @@ import { Program } from "@anchor-lang/core";
 import { Deploy } from "../../../target/types/deploy";
 import { BaseWriteContext, PayerContext } from "../base_helper";
 import { getEvent } from "../event_helper";
-import { assetConfigurationPda, deployEventAuthorityPda, tempMintAuthorityPda } from "./deploy_pda_helper";
+import { assetConfigurationPda, deployEventAuthorityPda, mintPda, tempMintAuthorityPda } from "./deploy_pda_helper";
 import {
   extraAccountMetaListPda,
   mintCompliancePda,
@@ -33,7 +34,6 @@ export function getDeployProgram(): Program<Deploy> {
 type DeployMintContext = BaseWriteContext &
   PayerContext & {
     deployer?: Keypair;
-    mint?: Keypair;
   };
 
 type DeployMintArgs = {
@@ -44,8 +44,19 @@ type DeployMintArgs = {
   additionalMetadata?: { key: string; value: string }[];
   assetClassConfigId?: anchor.BN | number;
   assetClassVersionId?: anchor.BN | number;
+  /** Raw 16-byte uuid; a random one is generated when omitted. The mint salt is `sha256(assetId)`. */
+  assetId?: Uint8Array;
   ensureAssetClassVersionFinalized?: boolean;
 };
+
+/** Salt convention of the backend: `sha256(assetId)`. The program treats the salt as opaque. */
+export function saltFromAssetId(assetId: Uint8Array): Uint8Array {
+  return Uint8Array.from(createHash("sha256").update(assetId).digest());
+}
+
+export function newAssetId(): Uint8Array {
+  return Uint8Array.from(Buffer.from(randomUUID().replace(/-/g, ""), "hex"));
+}
 
 function getDefaultArgs(): Required<DeployMintArgs> {
   return {
@@ -56,6 +67,7 @@ function getDefaultArgs(): Required<DeployMintArgs> {
     additionalMetadata: [],
     assetClassConfigId: new anchor.BN(0),
     assetClassVersionId: new anchor.BN(0),
+    assetId: newAssetId(),
     ensureAssetClassVersionFinalized: true,
   };
 }
@@ -70,9 +82,10 @@ export async function deployMint(
     ...args,
   };
 
-  const mint = callContext?.mint ?? Keypair.generate();
   const deployer = callContext?.deployer ?? program.provider.wallet.payer;
-  const signers = callContext?.signers ? callContext.signers : [mint, deployer];
+  const salt = saltFromAssetId(effectiveArgs.assetId);
+  const mint = mintPda(deployer.publicKey, salt);
+  const signers = callContext?.signers ? callContext.signers : [deployer];
   const assetClassConfigId = new anchor.BN(effectiveArgs.assetClassConfigId);
   const assetClassVersionId = new anchor.BN(effectiveArgs.assetClassVersionId);
 
@@ -89,41 +102,43 @@ export async function deployMint(
       additionalMetadata: effectiveArgs.additionalMetadata,
       assetClassConfigId,
       assetClassVersionId,
+      salt: Array.from(salt),
     })
     .accountsStrict({
       payer: callContext?.payer ?? deployer.publicKey,
       deployer: deployer.publicKey,
-      mint: mint.publicKey,
-      assetConfigurationPda: assetConfigurationPda(mint.publicKey),
+      mint: mint,
+      assetConfigurationPda: assetConfigurationPda(mint),
       assetClassVersionPda: assetClassVersionPda(assetClassConfigId, assetClassVersionId),
-      tempMintAuthority: tempMintAuthorityPda(mint.publicKey),
-      mintAuthority: mintAuthorityPda(mint.publicKey),
-      permanentDelegateAuthority: permanentDelegatePda(mint.publicKey),
-      permissionedBurnAuthority: permissionedBurnPda(mint.publicKey),
-      metadataUpdateAuthority: metadataUpdateAuthorityPda(mint.publicKey),
-      pausableAuthority: pausableAuthorityPda(mint.publicKey),
-      transferHookAuthority: transferHookAuthorityPda(mint.publicKey),
-      extraAccountMetaList: extraAccountMetaListPda(mint.publicKey),
-      mintCompliancePda: mintCompliancePda(mint.publicKey),
+      tempMintAuthority: tempMintAuthorityPda(mint),
+      mintAuthority: mintAuthorityPda(mint),
+      permanentDelegateAuthority: permanentDelegatePda(mint),
+      permissionedBurnAuthority: permissionedBurnPda(mint),
+      metadataUpdateAuthority: metadataUpdateAuthorityPda(mint),
+      pausableAuthority: pausableAuthorityPda(mint),
+      transferHookAuthority: transferHookAuthorityPda(mint),
+      extraAccountMetaList: extraAccountMetaListPda(mint),
+      mintCompliancePda: mintCompliancePda(mint),
       transferHookProgram: TRANSFER_HOOK_PROGRAM_ID,
       token2022Program: TOKEN_2022_PROGRAM_ID,
       systemProgram: SYSTEM_PROGRAM_ID,
       rent: SYSVAR_RENT_PUBKEY,
       eventAuthority: deployEventAuthorityPda(),
       program: DEPLOY_PROGRAM_ID,
-      rolesPda: rolesPda(mint.publicKey, deployer.publicKey),
+      rolesPda: rolesPda(mint, deployer.publicKey),
       accessControlProgram: ACCESS_CONTROL_PROGRAM_ID,
       accessControlEventAuthority: accessControlEventAuthorityPda(),
     })
     .signers(signers)
     .rpc({ commitment: "confirmed" });
 
-  return { mint: mint.publicKey, signature };
+  return { mint: mint, signature };
 }
 
 type MintDeployedEvent = {
   mint: PublicKey;
   deployer: PublicKey;
+  salt: number[];
   decimals: number;
   name: string;
   symbol: string;

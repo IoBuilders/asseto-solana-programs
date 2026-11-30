@@ -13,9 +13,13 @@ pub struct AssetConfiguration {
     pub asset_class_config_id: u64,   // asset-class PDA seed (1/2)
     pub asset_class_version_id: u64,  // asset-class PDA seed (2/2)
     pub bump: u8,
+    pub salt: [u8; 32],               // salt of the mint PDA (opaque)
+    pub deployer: Pubkey,             // deployer seed of the mint PDA
 }
-// LEN = 8 (discriminator) + 8 (asset_class_config_id) + 8 (asset_class_version_id) + 1 (bump) = 25 bytes
+// LEN = 8 (discriminator) + 8 + 8 + 1 (bump) + 32 (salt) + 32 (deployer) = 89 bytes
 ```
+
+`salt` + `deployer` are the non-derivable seeds of the mint PDA (`["mint", deployer, salt]`): a PDA address cannot be inverted, so they are stored to resolve mint → salt on-chain, independently of events, and to let anyone re-derive the mint. `salt` sits at offset 25 (after the discriminator, both ids and `bump`), so a mint can be found from its salt alone — without knowing the deployer — with `getProgramAccounts` filtered by `dataSize: 89` and `memcmp { offset: 25, bytes: salt }`. Both are written once by `deploy_mint`, appended after `bump` to keep the earlier field offsets unchanged. `deployer` is a plain record: the `ROLE_ADMIN` it receives can later be revoked, this field cannot change.
 
 `asset_class_config_id` + `asset_class_version_id` are the seed of the factory asset-class PDA
 (`["asset_class_version", config_id, version_id]`, owned by `factory`) this mint is
@@ -63,6 +67,7 @@ pub struct DeployMintParams {
     pub additional_metadata: Vec<MetadataField>,  // custom key-value pairs
     pub asset_class_config_id: u64,   // asset-class PDA seed (1/2) — persisted in asset_configuration_pda
     pub asset_class_version_id: u64,  // asset-class PDA seed (2/2) — persisted in asset_configuration_pda
+    pub salt: [u8; 32],               // opaque salt of the mint PDA
 }
 
 pub struct MetadataField {
@@ -79,7 +84,7 @@ pub struct MetadataField {
 | `deployer` | no | yes | Signer | Granted `ROLE_ADMIN` on this mint in step 15; can be same wallet as `payer` |
 | `asset_configuration_pda` | yes | no | `Account<AssetConfiguration>` | init; seeds `["asset_configuration", mint]` |
 | `asset_class_version_pda` | no | no | `AccountLoader<AssetClassVersion>` | seeds `["asset_class_version", params.asset_class_config_id, params.asset_class_version_id]`, `seeds::program = FACTORY_PROGRAM_ID`. Must be `Finalized`, else `CommonError::AssetClassVersionNotFinalized`; a version that was never created fails account resolution with `AccountOwnedByWrongProgram` |
-| `mint` | yes | yes | UncheckedAccount | Fresh keypair; must sign so SystemProgram can allocate it |
+| `mint` | yes | no | UncheckedAccount | `init`; PDA of this program, seeds `["mint", deployer, salt]`, owner Token-2022, space `base_size`; Anchor creates it (and handles an address pre-funded with lamports via transfer + allocate + assign) |
 | `temp_mint_authority` | no | no | UncheckedAccount | PDA seeds `["temp_mint_authority", mint]`; no storage; used as transient signer for steps 9–12 and the `access_control::initialize` CPI in step 15 |
 | `mint_authority` | no | no | UncheckedAccount | seeds `["mint_authority", mint]`, `seeds::program = MINT_PROGRAM_ID` |
 | `permanent_delegate_authority` | no | no | UncheckedAccount | seeds `["permanent_delegate", mint]`, `seeds::program = OPERATIONS_PROGRAM_ID` |
@@ -99,13 +104,13 @@ pub struct MetadataField {
 
 ### 16-Step Execution
 
-**1 — Size calculation**
-- `base_size` = `ExtensionType::try_calculate_account_len` for the five fixed extensions (PermanentDelegate, MetadataPointer, Pausable, TransferHook, PermissionedBurn). This list must match exactly the set of extensions actually initialized in steps 3–7: `initialize_mint2` (step 8) rejects the mint unless the allocated length equals the length recomputed from the extensions already written.
-- `metadata_tlv_size` = `TokenMetadata { name, symbol, uri, additional_metadata }.tlv_size_of()`.
-- Prefund lamports for `base_size + metadata_tlv_size`, but allocate only `base_size` bytes — Token-2022 reallocates in-place when `initialize_token_metadata` is called.
+**1 — Mint PDA creation** (Anchor `init` on the `mint` account, before the handler body)
+- The mint is a PDA of this program, `["mint", deployer, salt]`, so its address is deterministic from the deployer and the salt, and nobody but the deployer can claim it. The program does not interpret `salt` (32 bytes, the seed-length maximum): the consumer decides how to compute it. Our backend uses `sha256(asset_id)` of the uuid's 16 raw bytes — deliberately **without** the deployer in the hash, so the mint can still be located from the uuid after a deployer key rotation. Re-deploying the same `(deployer, salt)` fails because the account already exists.
+- Created with owner Token-2022 and size `base_size` = `ExtensionType::try_calculate_account_len` for the five fixed extensions (PermanentDelegate, MetadataPointer, Pausable, TransferHook, PermissionedBurn). This list must match exactly the set of extensions actually initialized in steps 3–7: `initialize_mint2` (step 8) rejects the mint unless the allocated length equals the length recomputed from the extensions already written.
 
-**2 — Create mint account** (`SystemProgram::create_account`)
-- Owner: Token-2022 program. Size: `base_size`.
+**2 — Top up lamports for the metadata**
+- `metadata_tlv_size` = `TokenMetadata { name, symbol, uri, additional_metadata }.tlv_size_of()`.
+- `init` funds only `base_size`; the handler transfers from `payer` the difference up to the rent of `base_size + metadata_tlv_size`, because Token-2022 reallocates in-place when `initialize_token_metadata` is called.
 
 **3 — `initialize_metadata_pointer`**
 - Metadata address: the mint itself (self-referential).
@@ -183,6 +188,7 @@ carried in an inner-instruction and cannot be truncated by the ingestion layer �
 pub struct MintDeployed {
     pub mint: Pubkey,
     pub deployer: Pubkey,
+    pub salt: [u8; 32],        // salt of the mint PDA
     pub decimals: u8,
     pub name: String,
     pub symbol: String,
