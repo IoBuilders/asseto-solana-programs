@@ -55,8 +55,6 @@ pub fn batch_transfer<'info>(
             mint_compliance_pda: &ctx.accounts.mint_compliance_pda,
             source_account_compliance_pda: &ctx.accounts.source_account_compliance_pda,
             destination_account_compliance_pda,
-            hold_program: &ctx.accounts.hold_program,
-            source_hold_position_pda: &ctx.accounts.source_hold_position_pda,
         };
         hook_accounts.append_metas(&mut transfer_ix);
 
@@ -122,18 +120,6 @@ pub struct BatchTransferTokens<'info> {
         bump,
     )]
     pub source_account_compliance_pda: UncheckedAccount<'info>,
-
-    /// CHECK: Address verified by constraint; forwarded to the hook.
-    #[account(address = constants::HOLD_PROGRAM_ID)]
-    pub hold_program: UncheckedAccount<'info>,
-
-    /// CHECK: seeds verified; forwarded to the hook (may be empty — no holds on the source).
-    #[account(
-        seeds = [pda_seeds::HOLD_POSITION, mint.key().as_ref(), source.key().as_ref()],
-        seeds::program = constants::HOLD_PROGRAM_ID,
-        bump,
-    )]
-    pub source_hold_position_pda: UncheckedAccount<'info>,
 
     pub token_2022_program: Program<'info, Token2022>,
 }

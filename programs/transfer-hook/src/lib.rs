@@ -34,6 +34,10 @@ pub mod transfer_hook {
         set_freeze::set_freeze(ctx, fully_frozen, frozen_balance)
     }
 
+    pub fn set_held_amount(ctx: Context<SetHeldAmount>, held_amount: u64) -> Result<()> {
+        set_held_amount::set_held_amount(ctx, held_amount)
+    }
+
     pub fn set_transfer_mode(ctx: Context<SetTransferMode>, transfer_mode: u8) -> Result<()> {
         set_transfer_mode::set_transfer_mode(ctx, transfer_mode)
     }

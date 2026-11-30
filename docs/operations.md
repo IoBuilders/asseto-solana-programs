@@ -41,7 +41,7 @@ amount: u64  // raw token units to burn
 | `token_account` | yes | no | UncheckedAccount | The holder's token account to burn from |
 | `operations_authority` | no | no | UncheckedAccount | seeds `["permanent_delegate", mint]` (owned by this program); signs the burn CPI as the account's delegate |
 | `permissioned_burn_authority` | no | no | UncheckedAccount | seeds `["permissioned_burn", mint]` (owned by this program); co-signs the burn CPI as the mint's `PermissionedBurn` authority |
-| `token_account_hold_position_pda` | no | no | UncheckedAccount | seeds `["hold_position", mint, token_account]`, `seeds::program = HOLD_PROGRAM_ID`; read by `require_hold_covered`. May be empty (no hold ever created) |
+| `token_account_compliance_pda` | no | no | UncheckedAccount | seeds `["account_compliance", mint, token_account]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; `held_amount` read by `require_hold_covered`. May be empty (nothing recorded) |
 | `token_2022_program` | no | no | Program<Token2022> | |
 | `system_program` | no | no | Program<System> | |
 
@@ -72,7 +72,7 @@ Two accounts per source, in order, appended as `remaining_accounts`:
 | Offset (per source `i`) | Account | Mut | Notes |
 |---|---|---|---|
 | `i * 2` | source token account | yes | burns `amounts[i]` |
-| `i * 2 + 1` | its `hold_position` PDA | no | seeds `["hold_position", mint, source]`, `seeds::program = HOLD_PROGRAM_ID`; may be empty. No `seeds` constraint can validate a `remaining_accounts` address, so `require_hold_covered_unverified_pda` re-derives and compares it — otherwise a caller could pass an unrelated empty account and fake a zero lien |
+| `i * 2 + 1` | its `account_compliance` PDA | no | seeds `["account_compliance", mint, source]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; may be empty. No `seeds` constraint can validate a `remaining_accounts` address, so `verify_account_compliance_pda` re-derives and compares it — otherwise a caller could pass an unrelated empty account and fake a zero lien |
 
 ### Preconditions
 
@@ -81,7 +81,7 @@ Two accounts per source, in order, appended as `remaining_accounts`:
 - `require_role(ROLE_CONTROLLER)` — the `authority` caller must sign and hold `ROLE_CONTROLLER` on this mint.
 - `require_active` — mint must not be deactivated.
 - `require_functionality(OPERATIONS_BURN)` — the mint's asset-class version must be finalized and enable burning.
-- `require_hold_covered_unverified_pda` per source — `balance >= held + amounts[i]`. See [The hold lien on these paths](#the-hold-lien-on-these-paths).
+- `verify_account_compliance_pda` then `require_hold_covered` per source — `balance >= held + amounts[i]`. See [The hold lien on these paths](#the-hold-lien-on-these-paths).
 
 ### Accounts
 
@@ -117,7 +117,7 @@ Both signer seeds are derived once before the loop and reused for every leg.
 |---|---|
 | `EmptyBatch` | `amounts` is empty |
 | `InvalidRemainingAccounts` | `remaining_accounts.len() != amounts.len() * 2` |
-| `HoldPositionPdaMismatch` | a source's supplied `hold_position` PDA is not the one derived from its seeds |
+| `AccountCompliancePdaMismatch` | a source's supplied `account_compliance` PDA is not the one derived from its seeds |
 | `InsufficientSpendableBalance` | `amounts[i]` exceeds `balance − held` for that source |
 
 ---
@@ -158,10 +158,8 @@ Beyond the hold lien, `controller_transfer` does **not** check pause, control li
 | `extra_account_meta_list` | no | no | UncheckedAccount | seeds `["extra-account-metas", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; forwarded to Token-2022 for hook resolution |
 | `transfer_hook_program` | no | no | UncheckedAccount | address constrained to `TRANSFER_HOOK_PROGRAM_ID` |
 | `mint_compliance_pda` | no | no | `AccountLoader<MintCompliance>` | seeds `["mint_compliance", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; `deactivated` must be 0 (checked by `require_active`); also hook metalist index 5, forwarded |
-| `source_account_compliance_pda` | no | no | UncheckedAccount | seeds `["account_compliance", mint, from]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; hook metalist index 6, forwarded, may record a freeze or a listing (seizure from a frozen / unlisted account) |
+| `source_account_compliance_pda` | no | no | UncheckedAccount | seeds `["account_compliance", mint, from]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; hook metalist index 6, forwarded; `held_amount` read by `require_hold_covered`. May record a freeze or a listing (seizure from a frozen / unlisted account) |
 | `destination_account_compliance_pda` | no | no | UncheckedAccount | seeds `["account_compliance", mint, to]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; hook metalist index 7, forwarded, may be empty (seizure to an unlisted account) |
-| `hold_program` | no | no | UncheckedAccount | address constrained to `HOLD_PROGRAM_ID`; hook metalist index 8 |
-| `source_hold_position_pda` | no | no | UncheckedAccount | seeds `["hold_position", mint, from]`, `seeds::program = HOLD_PROGRAM_ID`; forwarded, may be empty (no hold ever created on the source) |
 | `asset_class_version_pda` | no | no | AccountLoader\<AssetClassVersion\> | seeds `["asset_class_version", config_id, version]`, `seeds::program = FACTORY_PROGRAM_ID`; read by `require_functionality` |
 | `token_2022_program` | no | no | Program<Token2022> | |
 | `authority_roles_pda` | no | no | AccountLoader\<Roles\> | seeds `["roles", mint, authority]`, `seeds::program = ACCESS_CONTROL_PROGRAM_ID`; read by `require_role` |
@@ -209,7 +207,7 @@ Same shape as `controller_transfer` minus the role, event, and functionality acc
 | `from` | yes | no | UncheckedAccount | Source token account; debited |
 | `to` | yes | no | UncheckedAccount | Destination token account; credited |
 | `operations_authority` | no | no | UncheckedAccount | seeds `["permanent_delegate", mint]`; signs the transfer CPI |
-| *hook block* | no | no | — | The 7 accounts of `common::HookAccounts`, forwarded verbatim |
+| *hook block* | no | no | — | The 5 accounts of `common::HookAccounts`, forwarded verbatim |
 | `token_2022_program` | no | no | Program<Token2022> | |
 
 ### Execution

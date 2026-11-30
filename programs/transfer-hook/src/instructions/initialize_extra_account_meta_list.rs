@@ -7,14 +7,14 @@ use spl_transfer_hook_interface::instruction::ExecuteInstruction;
 use crate::errors::TransferHookError;
 use crate::state::MintCompliance;
 use common::pda_seeds;
-use common::program_ids::{DEPLOY_PROGRAM_ID, HOLD_PROGRAM_ID};
+use common::program_ids::DEPLOY_PROGRAM_ID;
 use common::state::COMPLIANCE_LAYOUT_VERSION;
 
 /// Number of extra account metas produced by `initialize_extra_account_meta_list`.
 /// Keep in sync with the `metas` vec length in the handler, and with
 /// `common::HOOK_FORWARDED_ACCOUNT_COUNT`, which is this plus the two accounts
 /// Token-2022 requires on top (the metalist itself and the hook program).
-const EXTRA_ACCOUNT_META_COUNT: usize = 5;
+const EXTRA_ACCOUNT_META_COUNT: usize = 3;
 
 pub fn initialize_extra_account_meta_list(
     ctx: Context<InitializeExtraAccountMetaList>,
@@ -49,19 +49,6 @@ pub fn initialize_extra_account_meta_list(
                 },
                 Seed::AccountKey { index: 1 },
                 Seed::AccountKey { index: 2 },
-            ],
-            false,
-            false,
-        )?,
-        ExtraAccountMeta::new_with_pubkey(&HOLD_PROGRAM_ID, false, false)?,
-        ExtraAccountMeta::new_external_pda_with_seeds(
-            8,
-            &[
-                Seed::Literal {
-                    bytes: pda_seeds::HOLD_POSITION.to_vec(),
-                },
-                Seed::AccountKey { index: 1 },
-                Seed::AccountKey { index: 0 },
             ],
             false,
             false,

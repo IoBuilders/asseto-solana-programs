@@ -52,8 +52,6 @@ pub fn hold_transfer(ctx: Context<HoldTransfer>, amount: u64) -> Result<()> {
         mint_compliance_pda: &ctx.accounts.mint_compliance_pda,
         source_account_compliance_pda: &ctx.accounts.source_account_compliance_pda,
         destination_account_compliance_pda: &ctx.accounts.destination_account_compliance_pda,
-        hold_program: &ctx.accounts.hold_program,
-        source_hold_position_pda: &ctx.accounts.source_hold_position_pda,
     };
     hook_accounts.append_metas(&mut transfer_ix);
 
@@ -133,18 +131,6 @@ pub struct HoldTransfer<'info> {
         bump,
     )]
     pub destination_account_compliance_pda: UncheckedAccount<'info>,
-
-    /// CHECK: Address verified by constraint; forwarded to the hook.
-    #[account(address = constants::HOLD_PROGRAM_ID)]
-    pub hold_program: UncheckedAccount<'info>,
-
-    /// CHECK: seeds verified; forwarded to the hook. May be empty (no holds ever created).
-    #[account(
-        seeds = [pda_seeds::HOLD_POSITION, mint.key().as_ref(), from.key().as_ref()],
-        seeds::program = constants::HOLD_PROGRAM_ID,
-        bump,
-    )]
-    pub source_hold_position_pda: UncheckedAccount<'info>,
 
     pub token_2022_program: Program<'info, Token2022>,
 }

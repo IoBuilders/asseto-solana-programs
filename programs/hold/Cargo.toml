@@ -26,6 +26,7 @@ anchor-spl = "1.0.2"
 spl-token-2022-interface = "=3.0.1"
 common = { path = "../common" }
 operations = { path = "../operations", features = ["cpi"] }
+transfer-hook = { path = "../transfer-hook", features = ["cpi"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "allow" }

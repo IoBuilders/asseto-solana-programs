@@ -8,13 +8,7 @@ import {
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import * as anchor from "@anchor-lang/core";
 import { Program } from "@anchor-lang/core";
-import {
-  SYSTEM_PROGRAM_ID,
-  OPERATIONS_PROGRAM_ID,
-  TRANSFER_HOOK_PROGRAM_ID,
-  HOLD_PROGRAM_ID,
-} from "../../utils/address_utils";
-import { holdPositionPda } from "../hold/hold_pda_helper";
+import { SYSTEM_PROGRAM_ID, OPERATIONS_PROGRAM_ID, TRANSFER_HOOK_PROGRAM_ID } from "../../utils/address_utils";
 import { MintWriteContext, MintWriteWithPayerContext } from "../base_helper";
 import { getEvent, getEvents } from "../event_helper";
 import { assetClassVersionPda } from "../factory/factory_pda_helper";
@@ -66,7 +60,7 @@ export async function burnTokens(
       mintCompliancePda: mintCompliancePda(callContext.mint),
       operationsAuthority: permanentDelegatePda(callContext.mint),
       permissionedBurnAuthority: permissionedBurnPda(callContext.mint),
-      tokenAccountHoldPositionPda: holdPositionPda(callContext.mint, callContext.tokenAccount),
+      tokenAccountCompliancePda: accountCompliancePda(callContext.mint, callContext.tokenAccount),
       assetClassVersionPda: assetClassVersionPda(
         assetConfiguration.assetClassConfigId,
         assetConfiguration.assetClassVersionId
@@ -120,14 +114,13 @@ export async function batchBurnTokens(
   const amounts = args?.amounts ?? callContext.sources.map(() => new anchor.BN(1));
 
   // Two remaining accounts per source: the token account to burn from (writable),
-  // then its hold-position PDA, whose address
-  // `require_hold_covered_unverified_pda` re-derives and checks. There is no
-  // control-list PDA — burn has no control-list gate.
+  // then its AccountCompliance PDA (the hold lien), whose address
+  // `verify_account_compliance_pda` re-derives and checks.
   const remainingAccounts: AccountMeta[] =
     args?.remainingAccounts ??
     callContext.sources.flatMap((source) => [
       { pubkey: source, isWritable: true, isSigner: false },
-      { pubkey: holdPositionPda(callContext.mint, source), isWritable: false, isSigner: false },
+      { pubkey: accountCompliancePda(callContext.mint, source), isWritable: false, isSigner: false },
     ]);
 
   // The asset-class version PDA is derived from the ids recorded in the mint's
@@ -204,8 +197,6 @@ export async function controllerTransfer(
       mintCompliancePda: mintCompliancePda(callContext.mint),
       destinationAccountCompliancePda: accountCompliancePda(callContext.mint, callContext.to),
       sourceAccountCompliancePda: accountCompliancePda(callContext.mint, callContext.from),
-      holdProgram: HOLD_PROGRAM_ID,
-      sourceHoldPositionPda: holdPositionPda(callContext.mint, callContext.from),
       assetClassVersionPda: assetClassVersionPda(
         assetConfiguration.assetClassConfigId,
         assetConfiguration.assetClassVersionId

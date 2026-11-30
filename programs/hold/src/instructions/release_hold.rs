@@ -5,9 +5,14 @@ use common::{pda_seeds, require_functionality};
 
 use crate::errors::ErrorCode;
 use crate::events::HoldReleased;
-use crate::state::{Hold, HoldPosition, HoldStatus};
+use crate::registry::{held_amount_after_release, RegistryWriter};
+use crate::state::{Hold, HoldStatus};
 
-pub fn release_hold(ctx: Context<ReleaseHold>, _hold_id: u64, amount: u64) -> Result<()> {
+pub fn release_hold<'info>(
+    ctx: Context<'info, ReleaseHold<'info>>,
+    _hold_id: u64,
+    amount: u64,
+) -> Result<()> {
     require_functionality(
         ctx.accounts.asset_class_version_pda.load()?,
         common::functionalities::HOLD_CREATE_HOLD,
@@ -23,12 +28,19 @@ pub fn release_hold(ctx: Context<ReleaseHold>, _hold_id: u64, amount: u64) -> Re
     require!(amount > 0, ErrorCode::ZeroAmount);
     require!(amount <= hold.current_amount, ErrorCode::AmountExceedsHold);
 
-    ctx.accounts.hold_position.held_amount = ctx
-        .accounts
-        .hold_position
-        .held_amount
-        .checked_sub(amount)
-        .ok_or(ErrorCode::HeldAmountUnderflow)?;
+    let held_amount = held_amount_after_release(&ctx.accounts.account_compliance_pda, amount)?;
+    RegistryWriter {
+        registry_writer: &ctx.accounts.registry_writer,
+        bump: ctx.bumps.registry_writer,
+        mint: &ctx.accounts.mint,
+    }
+    .set_held_amount(
+        &ctx.accounts.escrow,
+        &ctx.accounts.system_program,
+        &ctx.accounts.token_account,
+        &ctx.accounts.account_compliance_pda,
+        held_amount,
+    )?;
 
     let hold = &mut ctx.accounts.hold_record;
     hold.current_amount = hold
@@ -55,6 +67,7 @@ pub fn release_hold(ctx: Context<ReleaseHold>, _hold_id: u64, amount: u64) -> Re
 #[derive(Accounts)]
 #[instruction(hold_id: u64)]
 pub struct ReleaseHold<'info> {
+    #[account(mut)]
     pub escrow: Signer<'info>,
 
     /// CHECK: Address only — seed component; tied to the hold by the
@@ -82,12 +95,15 @@ pub struct ReleaseHold<'info> {
     /// CHECK: Address only — seed component; tied to the hold by the `hold_record` seeds.
     pub token_account: UncheckedAccount<'info>,
 
+    /// CHECK: seeds verified; owner and discriminator checked by common::account_compliance;
+    /// written by the transfer-hook::set_held_amount CPI.
     #[account(
         mut,
-        seeds = [pda_seeds::HOLD_POSITION, mint.key().as_ref(), token_account.key().as_ref()],
-        bump = hold_position.bump,
+        seeds = [pda_seeds::ACCOUNT_COMPLIANCE, mint.key().as_ref(), token_account.key().as_ref()],
+        seeds::program = constants::TRANSFER_HOOK_PROGRAM_ID,
+        bump,
     )]
-    pub hold_position: Box<Account<'info, HoldPosition>>,
+    pub account_compliance_pda: UncheckedAccount<'info>,
 
     #[account(
         mut,
@@ -100,4 +116,15 @@ pub struct ReleaseHold<'info> {
         bump = hold_record.bump,
     )]
     pub hold_record: Box<Account<'info, Hold>>,
+
+    /// CHECK: Address verified by seeds/bump; signs the set_held_amount CPI, which
+    /// accepts only this PDA.
+    #[account(seeds = [pda_seeds::REGISTRY_WRITER], bump)]
+    pub registry_writer: UncheckedAccount<'info>,
+
+    /// CHECK: Address verified by constraint.
+    #[account(address = constants::TRANSFER_HOOK_PROGRAM_ID)]
+    pub transfer_hook_program: UncheckedAccount<'info>,
+
+    pub system_program: Program<'info, System>,
 }

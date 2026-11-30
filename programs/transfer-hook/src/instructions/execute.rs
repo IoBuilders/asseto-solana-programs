@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
-use common::program_ids::{HOLD_PROGRAM_ID, OPERATIONS_PROGRAM_ID};
+use common::program_ids::OPERATIONS_PROGRAM_ID;
 use common::{
-    freeze_status, pda_seeds, pda_utils, require_locked_balance_covered,
+    account_compliance, pda_seeds, pda_utils, require_locked_balance_covered,
     verify_transfer_control_mode, CommonError,
 };
 use spl_token_2022_interface::extension::{
@@ -45,15 +45,11 @@ pub fn execute<'info>(ctx: Context<'info, Execute<'info>>, _amount: u64) -> Resu
         ],
     )?;
 
-    let freeze_status = freeze_status(&ctx.accounts.source_account_compliance_pda)?;
-    require!(!freeze_status.fully_frozen, CommonError::AccountFrozen);
+    let source = account_compliance(&ctx.accounts.source_account_compliance_pda)?;
+    require!(!source.is_fully_frozen(), CommonError::AccountFrozen);
 
     // The hook runs post-debit, so this asserts balance_post >= frozen + held.
-    let total_locked = freeze_status
-        .frozen_balance
-        .checked_add(common::held_amount(&ctx.accounts.source_hold_position_pda)?)
-        .ok_or(error!(CommonError::InsufficientUnfrozenBalance))?;
-    require_locked_balance_covered(&ctx.accounts.source_token, total_locked)?;
+    require_locked_balance_covered(&ctx.accounts.source_token, source.total_locked()?)?;
 
     require!(
         transfer_hook_execute_enabled,
@@ -119,16 +115,4 @@ pub struct Execute<'info> {
         bump,
     )]
     pub destination_account_compliance_pda: UncheckedAccount<'info>,
-
-    /// CHECK: hold program (index 8); resolves source_hold_position_pda in the metalist.
-    #[account(address = HOLD_PROGRAM_ID)]
-    pub hold_program: UncheckedAccount<'info>,
-
-    /// CHECK: Source held-balance accumulator (index 9); may be empty (no hold ever created).
-    #[account(
-        seeds = [pda_seeds::HOLD_POSITION, mint.key().as_ref(), source_token.key().as_ref()],
-        seeds::program = HOLD_PROGRAM_ID,
-        bump,
-    )]
-    pub source_hold_position_pda: UncheckedAccount<'info>,
 }

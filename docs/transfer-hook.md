@@ -50,7 +50,7 @@ mint-scoped PDAs and compliance records (see [PDAs](#pdas)).
 
 ## State: compliance registry
 
-The hook owns two records that hold all the state `execute` reads, so the metalist needs only one fixed entry for the mint plus one derived entry per side of the transfer, and no program entries (the records are hook-owned). This is Option C of the *Transfer-hook metalist reduction* ADR. Each capability program keeps its own instructions, roles and events. It writes only its own fields, through a hook auxiliary instruction signed by its own PDA. The registry is filled in one capability at a time. Today `MintCompliance` is created by `deploy_mint` (through [`initialize_extra_account_meta_list`](#instruction-initialize_extra_account_meta_list-auxiliary)) and `deactivate` sets its `deactivated` flag (through [`set_deactivated`](#instruction-set_deactivated-auxiliary)); `freeze` writes both freeze fields of `AccountCompliance` (through [`set_freeze`](#instruction-set_freeze-auxiliary)); `transfer-control` writes `transfer_mode` and `in_control_list` (through [`set_transfer_mode`](#instruction-set_transfer_mode-auxiliary) and [`set_in_control_list`](#instruction-set_in_control_list-auxiliary)). `execute` reads all of these. `held_amount` is not written yet, and `execute` still reads the hold lien from `hold`'s `hold_position` until that migration lands.
+The hook owns two records that hold all the state `execute` reads, so the metalist needs only one fixed entry for the mint plus one derived entry per side of the transfer, and no program entries (the records are hook-owned). This is Option C of the *Transfer-hook metalist reduction* ADR. Each capability program keeps its own instructions, roles and events. It writes only its own fields, through a hook auxiliary instruction signed by its own PDA. The registry is filled in one capability at a time. Today `MintCompliance` is created by `deploy_mint` (through [`initialize_extra_account_meta_list`](#instruction-initialize_extra_account_meta_list-auxiliary)) and `deactivate` sets its `deactivated` flag (through [`set_deactivated`](#instruction-set_deactivated-auxiliary)); `freeze` writes both freeze fields of `AccountCompliance` (through [`set_freeze`](#instruction-set_freeze-auxiliary)); `transfer-control` writes `transfer_mode` and `in_control_list` (through [`set_transfer_mode`](#instruction-set_transfer_mode-auxiliary) and [`set_in_control_list`](#instruction-set_in_control_list-auxiliary)); `hold` writes `held_amount` (through [`set_held_amount`](#instruction-set_held_amount-auxiliary)). `execute` reads all of these, so every compliance input now lives in the registry.
 
 Both are **zero-copy** (`#[account(zero_copy)]`, `#[repr(C)]`). The canonical definitions live in `transfer_hook::state`. `common::state` has field-for-field mirrors so that readers which cannot depend on `transfer-hook` (`mint`, `hold`, `operations`, …) can load them with `AccountLoader::<T>::try_from`. Compile-time size and discriminator asserts in `transfer-hook/src/state.rs` keep the two definitions in sync. A round-trip test there catches a same-size field reorder, and offset tests in `common/src/state/compliance.rs` pin every offset.
 
@@ -84,7 +84,7 @@ Total: 8 + 168 = **176 bytes**.
 | 0 | `mint` | `Pubkey` | hook (creation) | Mint of the token account. Already in the seeds; stored so the records can be enumerated with `memcmp` |
 | 32 | `token_account` | `Pubkey` | hook (creation) | The token account this record belongs to |
 | 64 | `frozen_balance` | `u64` | `freeze` (via [`set_freeze`](#instruction-set_freeze-auxiliary)) | Partial-freeze lien; `0` = none |
-| 72 | `held_amount` | `u64` | `hold` (planned) | Sum of active hold liens. Moved (not copied) out of `HoldPosition`, which keeps only `hold_count` |
+| 72 | `held_amount` | `u64` | `hold` (via [`set_held_amount`](#instruction-set_held_amount-auxiliary)) | Sum of active hold liens. Moved (not copied) out of `HoldPosition`, which keeps only `hold_count` |
 | 80 | `version` | `u8` | hook | Layout version |
 | 81 | `bump` | `u8` | hook | PDA bump |
 | 82 | `in_control_list` | `u8` (bool) | `transfer-control` (via [`set_in_control_list`](#instruction-set_in_control_list-auxiliary)) | Control-list membership |
@@ -96,7 +96,7 @@ Total: 8 + 152 = **160 bytes**.
 
 ¹ Offset within the struct; add 8 for the discriminator to get the offset in the account data.
 
-**Membership is a flag, not existence.** An `AccountCompliance` record can exist because the account is frozen (or, later, held) without being listed, so membership must always be read from `in_control_list`, never from whether the record exists. An absent record means "every field is zero". The record is created the first time a capability writes one of its fields and is **never closed**, since it is shared by every capability.
+**Membership is a flag, not existence.** An `AccountCompliance` record can exist because the account is frozen or held without being listed, so membership must always be read from `in_control_list`, never from whether the record exists. An absent record means "every field is zero". The record is created the first time a capability writes one of its fields and is **never closed**, since it is shared by every capability.
 
 **Seeds keep the mint** even though a token account address is already unique across mints. This keeps the derivation the same shape as every other per-account PDA in the workspace, so Token-2022 can resolve it from metalist indices 0/1/2 with no data lookup.
 
@@ -134,7 +134,7 @@ transfer_hook_execute_enabled: bool  // the version's TRANSFER_HOOK_EXECUTE bit,
 |---|---|---|---|---|
 | `payer` | yes | yes | Signer | Funds rent |
 | `asset_configuration_pda` | no | yes | UncheckedAccount | Signer proves the call originates from `deploy_mint`; seeds `["asset_configuration", mint]`, `seeds::program = DEPLOY_PROGRAM_ID` |
-| `extra_account_meta_list` | yes | no | AccountInfo | init; seeds `["extra-account-metas", mint]`; size = `ExtraAccountMetaList::size_of(EXTRA_ACCOUNT_META_COUNT)` (currently 10) |
+| `extra_account_meta_list` | yes | no | AccountInfo | init; seeds `["extra-account-metas", mint]`; size = `ExtraAccountMetaList::size_of(EXTRA_ACCOUNT_META_COUNT)` (currently 3) |
 | `mint_compliance_pda` | yes | no | `AccountLoader<MintCompliance>` | init; seeds `["mint_compliance", mint]`. Gets `mint`, `version = COMPLIANCE_LAYOUT_VERSION`, `bump` and `transfer_hook_execute_enabled`; every other field starts at zero (not deactivated, no transfer mode) |
 | `mint` | no | no | UncheckedAccount | Seed component and PDA-precompute input |
 | `system_program` | no | no | Program<System> | |
@@ -154,8 +154,6 @@ interface (`source_token`, `mint`, `destination_token`, `owner`,
 | 5 | `mint_compliance_pda` | literal pubkey — `["mint_compliance", mint]` of this program, created by the same call |
 | 6 | `source_account_compliance_pda` | PDA of this program — seeds `["account_compliance", mint@1, source_token@0]` |
 | 7 | `destination_account_compliance_pda` | PDA of this program — seeds `["account_compliance", mint@1, destination_token@2]` |
-| 8 | `hold` program | literal pubkey — resolves @9 |
-| 9 | `source_hold_position_pda` | external PDA via @8 — seeds `["hold_position", mint@1, source_token@0]` |
 
 **Mint-only PDAs are literals.** Each mint has its own metalist, written once by
 `deploy_mint`, so a PDA whose seeds depend only on the mint has a fixed address for
@@ -164,8 +162,8 @@ PDA means its owning program does not need an entry of its own to resolve it —
 is why `deploy` is not in the list at all, and why the hook's own `mint_compliance`
 needs no program entry either. A PDA seeded by a token account must be derived per
 transfer, but when it belongs to the hook itself (`account_compliance`) Token-2022
-derives it from the hook's program id, so it needs no program entry; only external
-ones (today just `hold_position`) still need their program listed. The hook's
+derives it from the hook's program id, so it needs no program entry. An external
+PDA would need its program listed too; there are none left. The hook's
 own `seeds` constraints re-check every one of these addresses, so a wrong literal
 would fail transfers, not admit them.
 
@@ -196,8 +194,10 @@ invoking the hook, each forwarded PDA is guaranteed canonical by the time
 > state into the hook's own `AccountCompliance` dropped the `freeze` program entry
 > (8 entries). Moving the transfer mode and control-list membership into the registry
 > replaced the `transfer-control` program, the mode literal and both `control_list`
-> PDAs with the destination's `AccountCompliance`, leaving 5 entries with 3 PDA
-> derivations — ten slots below the 15 this list is known to resolve at. Literals are also the cheapest entry for
+> PDAs with the destination's `AccountCompliance` (5 entries). Moving the hold lien
+> into `AccountCompliance.held_amount` dropped the `hold` program and the
+> `hold_position` PDA, leaving 3 entries with 2 PDA derivations — twelve slots below
+> the 15 this list is known to resolve at. Literals are also the cheapest entry for
 > the heap: they derive nothing, and Token-2022's bump allocator never frees what a
 > derivation allocates.
 >
@@ -315,6 +315,29 @@ checked against `TRANSFER_CONTROL_PROGRAM_ID`.
 
 ---
 
+## Instruction: `set_held_amount` (Auxiliary)
+
+Writes `AccountCompliance.held_amount` for a token account, creating the record
+(`init_if_needed`, paid by `payer`) on first use, like `set_freeze`. Called
+exclusively via CPI from `hold` — `create_hold` / `controller_create_hold` (lien
+up), `execute_hold` / `release_hold` / `reclaim_hold` (lien down) — authorised by
+`hold`'s `["registry_writer"]` PDA. The value is absolute: `hold` reads the current
+lien, does the arithmetic and its own checks, and passes the result. It writes no
+other field.
+
+### Parameters
+
+```rust
+held_amount: u64  // the account's new total lien
+```
+
+### Accounts
+
+Same as [`set_freeze`](#instruction-set_freeze-auxiliary), with `registry_writer`
+checked against `HOLD_PROGRAM_ID`.
+
+---
+
 ## Instruction: `execute` (SPL Transfer Hook Interface)
 
 ### Parameters
@@ -331,7 +354,7 @@ discriminator when invoking the hook during `transfer_checked`.
 
 ### Accounts
 
-Indices 0–4 are fixed by the SPL interface; 5–9 are the metalist entries above,
+Indices 0–4 are fixed by the SPL interface; 5–7 are the metalist entries above,
 in order.
 
 | Index | Account |
@@ -344,8 +367,6 @@ in order.
 | 5 | `mint_compliance_pda` (`AccountLoader<MintCompliance>`; owner, discriminator and seeds checked by Anchor) |
 | 6 | `source_account_compliance_pda` (may be empty — nothing recorded) |
 | 7 | `destination_account_compliance_pda` (may be empty — nothing recorded) |
-| 8 | `hold_program` |
-| 9 | `source_hold_position_pda` |
 
 ### Execution
 
@@ -359,25 +380,23 @@ in order.
    skipping steps 3–6. See [below](#permanent-delegate-bypass).
 3. `mint_compliance_pda.deactivated` must be clear, else `CommonError::Deactivated`
    (the same flag and error as `common::require_active`, read inline here because
-   the record is loaded once for this step, step 4 and step 7).
+   the record is loaded once for this step, step 4 and step 6).
 4. `common::verify_transfer_control_mode(mint_compliance.transfer_mode,
    &[&source_account_compliance_pda, &destination_account_compliance_pda])` — a
    no-op when no mode is set; in Whitelist mode both accounts' `in_control_list`
    must be set, else `NotWhitelisted`; in Blacklist mode neither may be set, else
    `Blacklisted` (an absent record counts as "not listed").
-5. `common::freeze_status(&source_account_compliance_pda)` — reads both freeze sides
-   from the source's `AccountCompliance` (absent = nothing frozen). The source must
-   not be fully frozen, else `CommonError::AccountFrozen`.
-6. Sum the status's partially frozen balance and
-   `common::held_amount(&source_hold_position_pda)?`, then
-   `common::require_locked_balance_covered(&source_token, total_locked)` — every
-   lien on the account must still be covered. The hook runs **post-debit**, so this
-   asserts `balance_post >= frozen + held` (the pre-debit `available >= amount`
+5. `common::account_compliance(&source_account_compliance_pda)` — reads both freeze sides
+   and the hold lien from the source's `AccountCompliance` in one load (absent =
+   nothing locked). The source must not be fully frozen, else
+   `CommonError::AccountFrozen`. Then
+   `common::require_locked_balance_covered(&source_token, source.total_locked()?)` —
+   every lien on the account must still be covered. The hook runs **post-debit**, so
+   this asserts `balance_post >= frozen + held` (the pre-debit `available >= amount`
    restated), else `InsufficientUnfrozenBalance`. The two liens are independent:
-   `frozen` comes from a management partial freeze, `held` is the sum of the
-   account's active holds (0 when the position PDA does not exist). See
-   [`docs/hold.md`](hold.md).
-7. `mint_compliance_pda.transfer_hook_execute_enabled` must be set, else
+   `frozen_balance` comes from a management partial freeze, `held_amount` is the sum
+   of the account's active holds. See [`docs/hold.md`](hold.md).
+6. `mint_compliance_pda.transfer_hook_execute_enabled` must be set, else
    `CommonError::FunctionalityNotSupportedError` — the same error
    `require_functionality` raised before, so clients see no change. The flag is
    `deploy_mint`'s copy of the version's `TRANSFER_HOOK_EXECUTE` bit; there is no

@@ -135,6 +135,7 @@ const ACCOUNT_COMPLIANCE_SPACE = 160;
 const ACCOUNT_COMPLIANCE_MINT_OFFSET = 8 + 0;
 const ACCOUNT_COMPLIANCE_TOKEN_ACCOUNT_OFFSET = 8 + 32;
 const ACCOUNT_COMPLIANCE_FROZEN_BALANCE_OFFSET = 8 + 64;
+const ACCOUNT_COMPLIANCE_HELD_AMOUNT_OFFSET = 8 + 72;
 const ACCOUNT_COMPLIANCE_VERSION_OFFSET = 8 + 80;
 const ACCOUNT_COMPLIANCE_BUMP_OFFSET = 8 + 81;
 const ACCOUNT_COMPLIANCE_IN_CONTROL_LIST_OFFSET = 8 + 82;
@@ -169,6 +170,7 @@ export async function getAccountCompliance(
 export type AccountComplianceChanges = {
   fullyFrozen?: boolean;
   frozenBalance?: anchor.BN;
+  heldAmount?: anchor.BN;
   inControlList?: boolean;
 };
 
@@ -206,6 +208,9 @@ export async function setAccountComplianceFields(
   }
   if (changes.frozenBalance !== undefined) {
     data.writeBigUInt64LE(BigInt(changes.frozenBalance.toString()), ACCOUNT_COMPLIANCE_FROZEN_BALANCE_OFFSET);
+  }
+  if (changes.heldAmount !== undefined) {
+    data.writeBigUInt64LE(BigInt(changes.heldAmount.toString()), ACCOUNT_COMPLIANCE_HELD_AMOUNT_OFFSET);
   }
   await surfnetSetAccount(pda, {
     lamports: info?.lamports ?? (await getBalanceForRentExeption(data.length)),

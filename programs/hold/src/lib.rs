@@ -1,6 +1,7 @@
 use anchor_lang::prelude::*;
 
 mod creation;
+mod registry;
 
 pub mod errors;
 pub mod events;
@@ -54,11 +55,18 @@ pub mod hold {
         execute_hold::execute_hold(ctx, hold_id, amount)
     }
 
-    pub fn release_hold(ctx: Context<ReleaseHold>, hold_id: u64, amount: u64) -> Result<()> {
+    pub fn release_hold<'info>(
+        ctx: Context<'info, ReleaseHold<'info>>,
+        hold_id: u64,
+        amount: u64,
+    ) -> Result<()> {
         release_hold::release_hold(ctx, hold_id, amount)
     }
 
-    pub fn reclaim_hold(ctx: Context<ReclaimHold>, hold_id: u64) -> Result<()> {
+    pub fn reclaim_hold<'info>(
+        ctx: Context<'info, ReclaimHold<'info>>,
+        hold_id: u64,
+    ) -> Result<()> {
         reclaim_hold::reclaim_hold(ctx, hold_id)
     }
 }

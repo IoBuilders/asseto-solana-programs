@@ -56,7 +56,6 @@ pub enum CommonError {
     NotWhitelisted,                 // Whitelist mode and an account's in_control_list is clear
     Blacklisted,                    // Blacklist mode and an account's in_control_list is set
     InsufficientSpendableBalance,   // amount exceeds balance − held (see require_hold_covered)
-    HoldPositionPdaMismatch,        // supplied hold_position_pda is not the derived one
 }
 ```
 
@@ -131,7 +130,7 @@ pub fn verify_account_compliance_pda(
 ) -> Result<()>
 ```
 
-Re-derives the canonical `["account_compliance", mint, token_account]` PDA (owned by `transfer-hook`) and checks it matches `account_compliance_pda.key()`, returning `Err(CommonError::AccountCompliancePdaMismatch)` on a mismatch. Needed only where the record arrives without an Anchor `seeds` constraint — `mint::batch_mint` and the `freeze` batch instructions, which take one per entry from `remaining_accounts`. Without it a caller could have one account's record read in place of another's.
+Re-derives the canonical `["account_compliance", mint, token_account]` PDA (owned by `transfer-hook`) and checks it matches `account_compliance_pda.key()`, returning `Err(CommonError::AccountCompliancePdaMismatch)` on a mismatch. Needed only where the record arrives without an Anchor `seeds` constraint — `mint::batch_mint`, the `freeze` batch instructions and `operations::batch_burn`, which take one per entry from `remaining_accounts`. Without it a caller could have one account's record read in place of another's.
 
 ---
 
@@ -295,9 +294,9 @@ The block of accounts every `transfer_checked` on an Asseto mint must append so 
 resolve and invoke `transfer-hook::execute`.
 
 ```rust
-pub const HOOK_FORWARDED_ACCOUNT_COUNT: usize = 7;
+pub const HOOK_FORWARDED_ACCOUNT_COUNT: usize = 5;
 
-pub struct HookAccounts<'a, 'info> { /* 7 &AccountInfo fields, in wire order */ }
+pub struct HookAccounts<'a, 'info> { /* 5 &AccountInfo fields, in wire order */ }
 
 impl<'a, 'info> HookAccounts<'a, 'info> {
     pub fn ordered(&self) -> [&'a AccountInfo<'info>; HOOK_FORWARDED_ACCOUNT_COUNT]
@@ -308,14 +307,14 @@ impl<'a, 'info> HookAccounts<'a, 'info> {
 
 The field order **is** the wire order: Token-2022 matches forwarded accounts positionally against
 the list `transfer-hook::initialize_extra_account_meta_list` built, so a wrong order fails inside
-Token-2022 before the hook even runs. The 7 are the metalist's own 5 entries plus the two
+Token-2022 before the hook even runs. The 5 are the metalist's own 3 entries plus the two
 Token-2022 requires on top (`extra_account_meta_list` and `transfer_hook_program`) — keep
 `HOOK_FORWARDED_ACCOUNT_COUNT` and the hook's `EXTRA_ACCOUNT_META_COUNT` in step.
 
 It lives here rather than in each caller because there are three of them
 (`transfer::batch_transfer`, `operations::controller_transfer`, `operations::hold_transfer`) and
-the order was previously written out longhand in every one. Growing the metalist — as adding
-`hold` did — then becomes a single edit here plus the hook, instead of a silent positional
+the order was previously written out longhand in every one. Changing the metalist — as each registry
+migration did — then becomes a single edit here plus the hook, instead of a silent positional
 mismatch in whichever call site was missed.
 
 `append_metas` and `append_infos` must always be used together: an account the instruction's
@@ -324,46 +323,44 @@ passed to the callee.
 
 ---
 
-## Function: `freeze_status`
+## Function: `account_compliance`
 
 ```rust
-pub struct FreezeStatus { pub fully_frozen: bool, pub frozen_balance: u64 }
+pub fn account_compliance(account_compliance_pda: &AccountInfo) -> Result<state::AccountCompliance>
 
+impl state::AccountCompliance {
+    pub fn is_fully_frozen(&self) -> bool
+    pub fn is_in_control_list(&self) -> bool
+    pub fn total_locked(&self) -> Result<u64>   // frozen_balance + held_amount
+}
+
+pub struct FreezeStatus { pub fully_frozen: bool, pub frozen_balance: u64 }
 pub fn freeze_status(account_compliance_pda: &AccountInfo) -> Result<FreezeStatus>
 
 pub fn require_locked_balance_covered(token_account: &AccountInfo, total_locked: u64) -> Result<()>
 ```
 
-`freeze_status` reads both freeze sides of a token account from the hook's `AccountCompliance` (`["account_compliance", mint, token_account]`, owned by `transfer-hook`). An empty account yields `FreezeStatus::default()` (not frozen, 0 locked); otherwise it is loaded with `AccountLoader::<state::AccountCompliance>::try_from`, so a foreign owner or a wrong discriminator errors instead of being trusted. The caller validates the address with its own `seeds` constraint (`seeds::program = TRANSFER_HOOK_PROGRAM_ID`). Called by `transfer-hook::execute`, `hold::execute_hold`, `hold`'s creation paths, and `freeze` itself (to read the current state before writing through `set_freeze`).
+`account_compliance` reads a token account's record from the hook's `AccountCompliance` (`["account_compliance", mint, token_account]`, owned by `transfer-hook`) in a single load and returns a copy. An empty account (nothing ever recorded) yields an all-zero record: not frozen, nothing held, not listed. Otherwise it is loaded with `AccountLoader::<state::AccountCompliance>::try_from`, so a foreign owner or a wrong discriminator errors instead of being trusted. The caller validates the address with its own `seeds` constraint (`seeds::program = TRANSFER_HOOK_PROGRAM_ID`). Called by `transfer-hook::execute`, `hold` (creation, execution, release, reclaim), `in_control_list`, `freeze_status` and `require_hold_covered`. Returning a copy means no borrow is held when the caller then CPIs into a setter that writes the same account.
 
-`require_locked_balance_covered` asserts `balance >= total_locked`, else `CommonError::InsufficientUnfrozenBalance`. It owns no lien and reads no PDA — `total_locked` is the caller's sum of every lien on the account (the partial-freeze balance plus `held_amount`). The hook runs **post-debit**, so passing that sum asserts `balance_post >= frozen + held`, the pre-debit `available >= amount` restated; `execute_hold` runs pre-debit and adds the moved `amount` to the sum itself.
+`freeze_status` is the freeze half of the record, used by `freeze` to read the current state before writing through `set_freeze` (`FreezeStatus` is also what `set_freeze` takes).
 
-Both live here (with `AccountFrozen` / `InsufficientUnfrozenBalance` in `CommonError`) because `transfer-hook` and `hold` need them and neither may depend on `freeze`, which depends on `transfer-hook` for its `set_freeze` CPI.
+`total_locked` is the part of the balance the holder cannot spend (`frozen_balance + held_amount`; overflow → `InsufficientUnfrozenBalance`). `require_locked_balance_covered` asserts `balance >= total_locked`, else `CommonError::InsufficientUnfrozenBalance`. The hook runs **post-debit**, so it asserts `balance_post >= frozen + held`, the pre-debit `available >= amount` restated. `execute_hold` runs **pre-debit** with the executed `amount` still inside `held_amount`, so the same sum gives `balance >= frozen + (held − amount) + amount`.
+
+They live here (with `AccountFrozen` / `InsufficientUnfrozenBalance` in `CommonError`) because their readers cannot depend on the writers: `transfer-hook` cannot depend on `freeze` or `hold` (both depend on it for their setter CPIs), and `operations` cannot depend on `hold` (which depends on `operations`).
 
 ---
 
-## Hold-lien enforcement off the hook path
+## Function: `require_hold_covered`
 
 ```rust
-pub fn held_amount(hold_position_pda: &AccountInfo) -> Result<u64>
-
 pub fn require_hold_covered(
     token_account: &AccountInfo,
-    hold_position_pda: &AccountInfo,
-    amount: u64,
-) -> Result<()>
-
-pub fn require_hold_covered_unverified_pda(
-    token_account: &AccountInfo,
-    hold_position_pda: &AccountInfo,
-    mint: &Pubkey,
+    account_compliance_pda: &AccountInfo,
     amount: u64,
 ) -> Result<()>
 ```
 
-`held_amount` reads `hold::state::HoldPosition.held_amount`, returning **0 when the PDA does not exist** — an account that has never had a hold created against it. It reads the account through `state::HoldPosition`, a field-for-field mirror of `hold`'s own struct, because `hold` already depends on `operations`, so `operations` importing `hold` would be circular. A unit test in `hold/src/state.rs` serializes the real struct and reads it back through this mirror, so a layout or discriminator change fails the build rather than silently misparsing a lien.
-
-`require_hold_covered` asserts `balance >= held + amount`, pre-debit. It exists for the paths Token-2022 runs **no** transfer hook on, which cannot rely on `transfer-hook::execute` to enforce the lien:
+Asserts `balance >= held_amount + amount`, pre-debit, reading `held_amount` through `account_compliance`. It exists for the paths Token-2022 runs **no** transfer hook on, which cannot rely on `transfer-hook::execute` to enforce the lien:
 
 | Path | Why the hook does not cover it |
 |---|---|
@@ -372,9 +369,9 @@ pub fn require_hold_covered_unverified_pda(
 
 Without it, either path could leave `held` above the balance, and the hook's cover check (`balance_post >= frozen + held`) would then reject **every** transfer from that account — hold executions included — until the escrows released or the holds expired.
 
-It deliberately ignores the partial-freeze balance: only the hold lien gates these paths. See [`operations.md`](operations.md) for that decision.
+It deliberately ignores the partial-freeze balance: only the hold lien gates these paths. See [`operations.md`](operations.md) for that decision. Errors `InsufficientSpendableBalance` on a shortfall.
 
-`require_hold_covered_unverified_pda` is the variant for a `hold_position_pda` arriving through `remaining_accounts`, where no `seeds` constraint can validate its address. It derives the expected PDA and compares, so a caller cannot substitute an empty account to fake a zero lien; `operations::batch_burn` uses it. Errors `HoldPositionPdaMismatch` on a mismatch, `InsufficientSpendableBalance` on a shortfall.
+`operations::batch_burn` receives each `account_compliance_pda` through `remaining_accounts`, where no `seeds` constraint can validate its address, so it calls `verify_account_compliance_pda` first — a caller cannot substitute an empty account to fake a zero lien (`AccountCompliancePdaMismatch`).
 
 ---
 

@@ -30,8 +30,6 @@ pub enum CommonError {
     FunctionalityNotSupportedError,
     #[msg("Could not read the asset configuration account data")]
     InvalidAssetConfigurationData,
-    #[msg("Could not read the hold position account data")]
-    InvalidHoldPositionData,
     #[msg("The asset class version is not finalized")]
     AssetClassVersionNotFinalized,
     #[msg("Role is past the mask capacity")]
@@ -40,8 +38,6 @@ pub enum CommonError {
     MissingRole,
     #[msg("Amount exceeds the balance left spendable by the account's hold liens")]
     InsufficientSpendableBalance,
-    #[msg("Provided hold_position_pda does not match the derived PDA for this account")]
-    HoldPositionPdaMismatch,
     #[msg("Merkle proof does not prove the given (account, balance) against the snapshot root")]
     InvalidMerkleProof,
     #[msg("The account has been frozen")]
@@ -158,32 +154,31 @@ pub struct FreezeStatus {
     pub frozen_balance: u64,
 }
 
-/// An absent `AccountCompliance` means nothing was ever recorded for the account.
-fn load_account_compliance<'info>(
+/// An absent `AccountCompliance` means nothing was ever recorded for the account, so
+/// it reads as all zeros.
+pub fn account_compliance<'info>(
     account_compliance_pda: &'info AccountInfo<'info>,
-) -> Result<Option<state::AccountCompliance>> {
+) -> Result<state::AccountCompliance> {
     if account_compliance_pda.data_is_empty() {
-        return Ok(None);
+        return Ok(bytemuck::Zeroable::zeroed());
     }
     let loader = AccountLoader::<state::AccountCompliance>::try_from(account_compliance_pda)?;
     let record = *loader.load()?;
-    Ok(Some(record))
+    Ok(record)
 }
 
 pub fn freeze_status<'info>(
     account_compliance_pda: &'info AccountInfo<'info>,
 ) -> Result<FreezeStatus> {
-    Ok(load_account_compliance(account_compliance_pda)?
-        .map(|record| FreezeStatus {
-            fully_frozen: record.is_fully_frozen(),
-            frozen_balance: record.frozen_balance,
-        })
-        .unwrap_or_default())
+    let record = account_compliance(account_compliance_pda)?;
+    Ok(FreezeStatus {
+        fully_frozen: record.is_fully_frozen(),
+        frozen_balance: record.frozen_balance,
+    })
 }
 
 pub fn in_control_list<'info>(account_compliance_pda: &'info AccountInfo<'info>) -> Result<bool> {
-    Ok(load_account_compliance(account_compliance_pda)?
-        .is_some_and(|record| record.is_in_control_list()))
+    Ok(account_compliance(account_compliance_pda)?.is_in_control_list())
 }
 
 /// `transfer_mode` is `MintCompliance.transfer_mode`; every account in
@@ -227,20 +222,13 @@ pub fn require_locked_balance_covered(
     Ok(())
 }
 
-pub fn held_amount<'info>(hold_position_pda: &'info AccountInfo<'info>) -> Result<u64> {
-    if hold_position_pda.data_is_empty() {
-        return Ok(0);
-    }
-    Ok(Account::<state::HoldPosition>::try_from(hold_position_pda)?.held_amount)
-}
-
 /// Pre-debit check for the paths Token-2022 runs no transfer hook on: asserts
 /// `balance >= held + amount`, so taking `amount` out of the account still leaves
 /// every hold executable. Deliberately ignores the partial-freeze balance — see
 /// docs/operations.md. See docs/common.md.
 pub fn require_hold_covered<'info>(
     token_account: &AccountInfo,
-    hold_position_pda: &'info AccountInfo<'info>,
+    account_compliance_pda: &'info AccountInfo<'info>,
     amount: u64,
 ) -> Result<()> {
     use spl_token_2022_interface::extension::StateWithExtensions;
@@ -250,7 +238,8 @@ pub fn require_hold_covered<'info>(
     let token_state = StateWithExtensions::<TokenAccountState>::unpack(&token_data)
         .map_err(|_| error!(CommonError::InsufficientSpendableBalance))?;
 
-    let required = held_amount(hold_position_pda)?
+    let required = account_compliance(account_compliance_pda)?
+        .held_amount
         .checked_add(amount)
         .ok_or(CommonError::InsufficientSpendableBalance)?;
 
@@ -260,27 +249,4 @@ pub fn require_hold_covered<'info>(
     );
 
     Ok(())
-}
-
-/// [`require_hold_covered`] for a `hold_position_pda` arriving through
-/// `remaining_accounts`, where no `seeds` constraint can validate its address: it is
-/// derived here and compared, so a caller cannot substitute an empty account to
-/// fake a zero lien.
-pub fn require_hold_covered_unverified_pda<'info>(
-    token_account: &'info AccountInfo<'info>,
-    hold_position_pda: &'info AccountInfo<'info>,
-    mint: &Pubkey,
-    amount: u64,
-) -> Result<()> {
-    let (expected_hold_position_pda, _) = Pubkey::find_program_address(
-        &pda_seeds::hold_position_seeds(mint, &token_account.key()),
-        &program_ids::HOLD_PROGRAM_ID,
-    );
-    require_keys_eq!(
-        hold_position_pda.key(),
-        expected_hold_position_pda,
-        CommonError::HoldPositionPdaMismatch
-    );
-
-    require_hold_covered(token_account, hold_position_pda, amount)
 }

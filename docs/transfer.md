@@ -70,13 +70,11 @@ must be **appended** to that list.
 | 4 | `extra_account_meta_list` | no | no | seeds `["extra-account-metas", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID` |
 | 5 | `transfer_hook_program` | no | no | `TRANSFER_HOOK_PROGRAM_ID` |
 | 6 | `mint_compliance_pda` | no | no | seeds `["mint_compliance", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; a literal address in the metalist; the hook reads its `deactivated` flag, transfer mode and functionality bit |
-| 7 | `source_account_compliance_pda` | no | no | seeds `["account_compliance", mint, source]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; may be empty (nothing recorded); must not be fully frozen; listed / not listed per the transfer mode |
+| 7 | `source_account_compliance_pda` | no | no | seeds `["account_compliance", mint, source]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; may be empty (nothing recorded); must not be fully frozen; listed / not listed per the transfer mode; its `frozen_balance + held_amount` must stay covered |
 | 8 | `destination_account_compliance_pda` | no | no | seeds `["account_compliance", mint, destination]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; may be empty; listed / not listed per the transfer mode |
-| 9 | `hold_program` | no | no | `HOLD_PROGRAM_ID` |
-| 10 | `source_hold_position_pda` | no | no | seeds `["hold_position", mint, source]`; may be empty (no hold ever created on the source) |
 
-**Indices 4–10 are load-bearing in exactly this order** — 4 and 5 are the metalist
-PDA and hook program, and 6–14 are the metalist's own entries in declaration
+**Indices 4–8 are load-bearing in exactly this order** — 4 and 5 are the metalist
+PDA and hook program, and 6–8 are the metalist's own entries in declaration
 order. Token-2022 re-derives the seed-based entries and checks the forwarded
 accounts against them, so a wrong order (or a missing account) fails inside
 Token-2022 before the hook runs. Omitting the block entirely does not skip
@@ -126,10 +124,8 @@ it from the destination token account.
 | 4 | `transfer_hook_program` | no | no | UncheckedAccount | address = `TRANSFER_HOOK_PROGRAM_ID` |
 | 5 | `mint_compliance_pda` | no | no | UncheckedAccount | seeds `["mint_compliance", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID` |
 | 6 | `source_account_compliance_pda` | no | no | UncheckedAccount | seeds `["account_compliance", mint, source]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; may be empty; constant across legs |
-| 7 | `hold_program` | no | no | UncheckedAccount | address = `HOLD_PROGRAM_ID` |
-| 8 | `source_hold_position_pda` | no | no | UncheckedAccount | seeds `["hold_position", mint, source]`; may be empty |
-| 9 | `token_2022_program` | no | no | Program\<Token2022\> | |
-| 10.. | `remaining_accounts` | — | no | — | per leg `i`: `destination_i` (writable) then its `destination_account_compliance_pda` |
+| 7 | `token_2022_program` | no | no | Program\<Token2022\> | |
+| 8.. | `remaining_accounts` | — | no | — | per leg `i`: `destination_i` (writable) then its `destination_account_compliance_pda` |
 
 The declaration order above is not what defines the forwarding order. The forwarding order is defined once, by the field order
 of `common::HookAccounts` (see [`common.md`](common.md#module-hook_accounts)),

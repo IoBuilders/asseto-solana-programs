@@ -860,6 +860,7 @@ dependencies = [
  "common",
  "operations",
  "spl-token-2022-interface 3.0.1",
+ "transfer-hook",
 ]
 
 [[package]]

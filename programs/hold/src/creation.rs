@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use common::{freeze_status, CommonError};
+use common::{account_compliance, CommonError};
 
 use crate::errors::ErrorCode;
 use crate::state::{Hold, HoldPosition, HoldStatus};
@@ -19,6 +19,8 @@ pub(crate) struct HoldTarget<'info> {
     pub account_compliance_pda: &'info AccountInfo<'info>,
 }
 
+/// Records the hold and returns the account's new `held_amount`, which the caller
+/// writes to the hook's `AccountCompliance`.
 pub(crate) fn record_new_hold<'info>(
     target: HoldTarget<'info>,
     position: &mut HoldPosition,
@@ -26,9 +28,9 @@ pub(crate) fn record_new_hold<'info>(
     hold: &mut Hold,
     hold_bump: u8,
     args: &NewHoldArgs,
-) -> Result<()> {
-    let freeze_status = freeze_status(target.account_compliance_pda)?;
-    require!(!freeze_status.fully_frozen, CommonError::AccountFrozen);
+) -> Result<u64> {
+    let record = account_compliance(target.account_compliance_pda)?;
+    require!(!record.is_fully_frozen(), CommonError::AccountFrozen);
 
     require!(args.amount > 0, ErrorCode::ZeroAmount);
 
@@ -45,16 +47,13 @@ pub(crate) fn record_new_hold<'info>(
         .ok_or(ErrorCode::HoldIdMismatch)?;
     require!(args.hold_id == expected_hold_id, ErrorCode::HoldIdMismatch);
 
-    let available = target
-        .balance
-        .saturating_sub(freeze_status.frozen_balance)
-        .saturating_sub(position.held_amount);
+    let available = target.balance.saturating_sub(record.total_locked()?);
     require!(
         available >= args.amount,
         ErrorCode::InsufficientAvailableBalance
     );
 
-    position.held_amount = position
+    let held_amount = record
         .held_amount
         .checked_add(args.amount)
         .ok_or(ErrorCode::InsufficientAvailableBalance)?;
@@ -72,5 +71,5 @@ pub(crate) fn record_new_hold<'info>(
     hold.status = HoldStatus::Active;
     hold.bump = hold_bump;
 
-    Ok(())
+    Ok(held_amount)
 }

@@ -3,6 +3,7 @@ import * as anchor from "@anchor-lang/core";
 import { HOLD_PROGRAM_ID } from "../../utils/address_utils";
 import { getHoldProgram } from "./hold_instruction_helper";
 import { getBalanceForRentExeption, surfnetSetAccount } from "../account_helper";
+import { getAccountCompliance } from "../transfer_hook/transfer_hook_pda_helper";
 
 // ── hold_position PDA ────────────────────────────────────────────────────────
 
@@ -23,6 +24,11 @@ export async function getHoldPosition(mint: PublicKey, tokenAccount: PublicKey) 
 
 export async function getHoldPositionNullable(mint: PublicKey, tokenAccount: PublicKey) {
   return await getHoldProgram().account.holdPosition.fetchNullable(holdPositionPda(mint, tokenAccount), "confirmed");
+}
+
+/** The account's hold lien: `AccountCompliance.held_amount` in the hook (0 when nothing is recorded). */
+export async function getHeldAmount(mint: PublicKey, tokenAccount: PublicKey): Promise<anchor.BN> {
+  return (await getAccountCompliance(mint, tokenAccount))?.heldAmount ?? new anchor.BN(0);
 }
 
 /** The id assigned to the next hold on this position: `holdCount + 1`, or 1 when the position does not exist yet. */
@@ -95,6 +101,12 @@ export async function setHoldRecord(
 
 export function holdAuthorityPda(mint: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([Buffer.from("hold_authority"), mint.toBuffer()], HOLD_PROGRAM_ID)[0];
+}
+
+// ── registry_writer PDA (signs the transfer-hook::set_held_amount CPI) ────────
+
+export function holdRegistryWriterPda(): PublicKey {
+  return PublicKey.findProgramAddressSync([Buffer.from("registry_writer")], HOLD_PROGRAM_ID)[0];
 }
 
 // ── __event_authority PDA (event-CPI target, see `#[event_cpi]`) ─────────────
