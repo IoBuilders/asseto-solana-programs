@@ -26,12 +26,10 @@ import {
 import { TransferHook } from "../target/types/transfer_hook";
 
 // spl-tlv-account-resolution encodings: a literal pubkey entry has discriminator 0;
-// a PDA of the hook itself has discriminator 1; an external PDA entry has
-// discriminator `128 + <index of its program account>`,
-// and packs its seeds as `[1, len, ...bytes]` (literal) or `[3, index]` (account key).
+// a PDA of the hook itself has discriminator 1 and packs its seeds as
+// `[1, len, ...bytes]` (literal) or `[3, index]` (account key).
 const LITERAL_PUBKEY = 0;
 const HOOK_PDA = 1;
-const EXTERNAL_PDA_BASE = 128;
 const SEED_LITERAL = 1;
 const SEED_ACCOUNT_KEY = 3;
 
@@ -63,16 +61,6 @@ function assertLiteral(entries: Entry[], hookIndex: number, expected: PublicKey,
   );
 }
 
-function assertExternalPda(entries: Entry[], hookIndex: number, programIndex: number, seeds: number[], name: string) {
-  const entry = entryAt(entries, hookIndex);
-  assert.equal(
-    entry.discriminator,
-    EXTERNAL_PDA_BASE + programIndex,
-    `index ${hookIndex} should be a PDA of the program at index ${programIndex}`
-  );
-  assertSeeds(entry, hookIndex, seeds, name);
-}
-
 function assertHookPda(entries: Entry[], hookIndex: number, seeds: number[], name: string) {
   const entry = entryAt(entries, hookIndex);
   assert.equal(entry.discriminator, HOOK_PDA, `index ${hookIndex} should be a PDA of the hook itself`);
@@ -101,9 +89,9 @@ describe("transfer-hook", () => {
   });
 
   describe("initialize_extra_account_meta_list", () => {
-    it("initialize_extra_account_meta_list: declares 5 read-only extra accounts", async () => {
+    it("initialize_extra_account_meta_list: declares 3 read-only extra accounts", async () => {
       const entries = await getExtraAccountMetaEntries(mint);
-      assert.equal(entries.length, 5, "metalist should hold exactly 5 extra entries");
+      assert.equal(entries.length, 3, "metalist should hold exactly 3 extra entries");
       assert.isTrue(
         entries.every((entry) => !entry.isSigner && !entry.isWritable),
         "every metalist entry should be read-only and non-signer"
@@ -116,7 +104,7 @@ describe("transfer-hook", () => {
       assertLiteral(entries, 5, mintCompliancePda(mint), "this mint's mint_compliance_pda");
     });
 
-    it("initialize_extra_account_meta_list: no longer lists the deploy, factory, deactivate, freeze and transfer-control programs", async () => {
+    it("initialize_extra_account_meta_list: no longer lists the deploy, factory, deactivate, freeze, transfer-control and hold programs", async () => {
       const entries = await getExtraAccountMetaEntries(mint);
       const literals = entries
         .filter((entry) => entry.discriminator === LITERAL_PUBKEY)
@@ -131,6 +119,7 @@ describe("transfer-hook", () => {
         TRANSFER_CONTROL_PROGRAM_ID.toBase58(),
         "transfer-control program should not be in the metalist"
       );
+      assert.notInclude(literals, HOLD_PROGRAM_ID.toBase58(), "hold program should not be in the metalist");
     });
 
     it("initialize_extra_account_meta_list: derives the per-token-account PDAs", async () => {
@@ -147,15 +136,6 @@ describe("transfer-hook", () => {
         7,
         [...literalSeed("account_compliance"), SEED_ACCOUNT_KEY, 1, SEED_ACCOUNT_KEY, 2],
         '["account_compliance", mint@1, destination_token@2]'
-      );
-
-      assertLiteral(entries, 8, HOLD_PROGRAM_ID, "the hold program");
-      assertExternalPda(
-        entries,
-        9,
-        8,
-        [...literalSeed("hold_position"), SEED_ACCOUNT_KEY, 1, SEED_ACCOUNT_KEY, 0],
-        '["hold_position", mint@1, source_token@0]'
       );
     });
 
@@ -269,6 +249,34 @@ describe("transfer-hook", () => {
       try {
         await program.methods
           .setFreeze(true, new anchor.BN(0))
+          .accountsStrict({
+            registryWriter: impostor.publicKey,
+            payer: provider.wallet.publicKey,
+            accountCompliancePda: accountCompliancePda(mint, tokenAccount),
+            mint,
+            tokenAccount,
+            systemProgram: SYSTEM_PROGRAM_ID,
+          })
+          .signers([impostor])
+          .rpc({ commitment: "confirmed" });
+        assert.fail("Expected ConstraintSeeds error but instruction succeeded");
+      } catch (err) {
+        assert.instanceOf(err, AnchorError, "error should be an AnchorError");
+        assert.equal((err as AnchorError).error.errorCode.code, "ConstraintSeeds");
+      }
+      assert.isNull(await getAccountCompliance(mint, tokenAccount), "no record should be created");
+    });
+  });
+
+  describe("set_held_amount", () => {
+    it("set_held_amount: fails with ConstraintSeeds when not signed by hold's registry_writer PDA", async () => {
+      const program = anchor.workspace.TransferHook as Program<TransferHook>;
+      const impostor = Keypair.generate();
+      const tokenAccount = Keypair.generate().publicKey;
+
+      try {
+        await program.methods
+          .setHeldAmount(new anchor.BN(1))
           .accountsStrict({
             registryWriter: impostor.publicKey,
             payer: provider.wallet.publicKey,

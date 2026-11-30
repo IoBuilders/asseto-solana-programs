@@ -8,6 +8,7 @@ use common::{
 
 use crate::creation::{record_new_hold, HoldTarget, NewHoldArgs};
 use crate::events::ControllerHoldCreated;
+use crate::registry::RegistryWriter;
 use crate::state::{Hold, HoldPosition};
 
 pub fn controller_create_hold<'info>(
@@ -36,7 +37,7 @@ pub fn controller_create_hold<'info>(
         account_compliance_pda: &ctx.accounts.token_account_compliance_pda,
     };
 
-    record_new_hold(
+    let held_amount = record_new_hold(
         target,
         &mut ctx.accounts.hold_position,
         ctx.bumps.hold_position,
@@ -49,6 +50,19 @@ pub fn controller_create_hold<'info>(
             escrow,
             destination,
         },
+    )?;
+
+    RegistryWriter {
+        registry_writer: &ctx.accounts.registry_writer,
+        bump: ctx.bumps.registry_writer,
+        mint: &ctx.accounts.mint.to_account_info(),
+    }
+    .set_held_amount(
+        &ctx.accounts.payer,
+        &ctx.accounts.system_program,
+        &ctx.accounts.token_account.to_account_info(),
+        &ctx.accounts.token_account_compliance_pda,
+        held_amount,
     )?;
 
     emit_cpi!(ControllerHoldCreated {
@@ -103,8 +117,11 @@ pub struct ControllerCreateHold<'info> {
     )]
     pub token_account: Box<InterfaceAccount<'info, TokenAccount>>,
 
-    /// CHECK: seeds verified; read by common::freeze_status. May be empty (nothing recorded).
+    /// CHECK: seeds verified; may be empty (nothing recorded). Owner and discriminator
+    /// checked by common::account_compliance; created/written by the
+    /// transfer-hook::set_held_amount CPI.
     #[account(
+        mut,
         seeds = [pda_seeds::ACCOUNT_COMPLIANCE, mint.key().as_ref(), token_account.key().as_ref()],
         seeds::program = constants::TRANSFER_HOOK_PROGRAM_ID,
         bump,
@@ -144,6 +161,15 @@ pub struct ControllerCreateHold<'info> {
         bump = asset_class_version_pda.load()?.bump,
     )]
     pub asset_class_version_pda: AccountLoader<'info, AssetClassVersion>,
+
+    /// CHECK: Address verified by seeds/bump; signs the set_held_amount CPI, which
+    /// accepts only this PDA.
+    #[account(seeds = [pda_seeds::REGISTRY_WRITER], bump)]
+    pub registry_writer: UncheckedAccount<'info>,
+
+    /// CHECK: Address verified by constraint.
+    #[account(address = constants::TRANSFER_HOOK_PROGRAM_ID)]
+    pub transfer_hook_program: UncheckedAccount<'info>,
 
     pub token_program: Interface<'info, TokenInterface>,
 

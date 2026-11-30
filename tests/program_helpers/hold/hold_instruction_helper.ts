@@ -20,7 +20,14 @@ import { BaseWriteContext, MintContext, PayerContext } from "../base_helper";
 import { assetClassVersionPda } from "../factory/factory_pda_helper";
 import { permanentDelegatePda } from "../operations/operations_pda_helper";
 import { getEvent } from "../event_helper";
-import { holdAuthorityPda, holdEventAuthorityPda, holdPda, holdPositionPda, nextHoldId } from "./hold_pda_helper";
+import {
+  holdAuthorityPda,
+  holdEventAuthorityPda,
+  holdPda,
+  holdPositionPda,
+  holdRegistryWriterPda,
+  nextHoldId,
+} from "./hold_pda_helper";
 
 export function getHoldProgram(): Program<Hold> {
   return anchor.workspace.Hold as Program<Hold>;
@@ -79,6 +86,8 @@ export async function createHold(
         assetConfiguration.assetClassConfigId,
         assetConfiguration.assetClassVersionId
       ),
+      registryWriter: holdRegistryWriterPda(),
+      transferHookProgram: TRANSFER_HOOK_PROGRAM_ID,
       tokenProgram: TOKEN_2022_PROGRAM_ID,
       systemProgram: SYSTEM_PROGRAM_ID,
       eventAuthority: holdEventAuthorityPda(),
@@ -130,6 +139,8 @@ export async function controllerCreateHold(
         assetConfiguration.assetClassConfigId,
         assetConfiguration.assetClassVersionId
       ),
+      registryWriter: holdRegistryWriterPda(),
+      transferHookProgram: TRANSFER_HOOK_PROGRAM_ID,
       tokenProgram: TOKEN_2022_PROGRAM_ID,
       systemProgram: SYSTEM_PROGRAM_ID,
       eventAuthority: holdEventAuthorityPda(),
@@ -178,7 +189,6 @@ export async function executeHold(
       mint: callContext.mint,
       sourceToken: callContext.tokenAccount,
       destinationToken: callContext.destination,
-      holdPosition: holdPositionPda(callContext.mint, callContext.tokenAccount),
       holdRecord: holdPda(callContext.mint, callContext.tokenAccount, holdId),
       holdAuthority: holdAuthorityPda(callContext.mint),
       operationsAuthority: permanentDelegatePda(callContext.mint),
@@ -192,8 +202,9 @@ export async function executeHold(
       ),
       destinationAccountCompliancePda: accountCompliancePda(callContext.mint, callContext.destination),
       sourceAccountCompliancePda: accountCompliancePda(callContext.mint, callContext.tokenAccount),
-      holdProgram: HOLD_PROGRAM_ID,
+      registryWriter: holdRegistryWriterPda(),
       token2022Program: TOKEN_2022_PROGRAM_ID,
+      systemProgram: SYSTEM_PROGRAM_ID,
       eventAuthority: holdEventAuthorityPda(),
       program: HOLD_PROGRAM_ID,
     })
@@ -237,8 +248,11 @@ export async function releaseHold(
         assetConfiguration.assetClassVersionId
       ),
       tokenAccount: callContext.tokenAccount,
-      holdPosition: holdPositionPda(callContext.mint, callContext.tokenAccount),
+      accountCompliancePda: accountCompliancePda(callContext.mint, callContext.tokenAccount),
       holdRecord: holdPda(callContext.mint, callContext.tokenAccount, holdId),
+      registryWriter: holdRegistryWriterPda(),
+      transferHookProgram: TRANSFER_HOOK_PROGRAM_ID,
+      systemProgram: SYSTEM_PROGRAM_ID,
       eventAuthority: holdEventAuthorityPda(),
       program: HOLD_PROGRAM_ID,
     })
@@ -280,8 +294,11 @@ export async function reclaimHold(
         assetConfiguration.assetClassVersionId
       ),
       tokenAccount: callContext.tokenAccount,
-      holdPosition: holdPositionPda(callContext.mint, callContext.tokenAccount),
+      accountCompliancePda: accountCompliancePda(callContext.mint, callContext.tokenAccount),
       holdRecord: holdPda(callContext.mint, callContext.tokenAccount, holdId),
+      registryWriter: holdRegistryWriterPda(),
+      transferHookProgram: TRANSFER_HOOK_PROGRAM_ID,
+      systemProgram: SYSTEM_PROGRAM_ID,
       eventAuthority: holdEventAuthorityPda(),
       program: HOLD_PROGRAM_ID,
     })

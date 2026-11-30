@@ -32,7 +32,7 @@ pub fn controller_transfer<'info>(
     // and brick every later transfer, hold executions included.
     common::require_hold_covered(
         &ctx.accounts.from.to_account_info(),
-        &ctx.accounts.source_hold_position_pda,
+        &ctx.accounts.source_account_compliance_pda,
         amount,
     )?;
 
@@ -70,8 +70,6 @@ pub fn controller_transfer<'info>(
         mint_compliance_pda: ctx.accounts.mint_compliance_pda.as_ref(),
         source_account_compliance_pda: &ctx.accounts.source_account_compliance_pda,
         destination_account_compliance_pda: &ctx.accounts.destination_account_compliance_pda,
-        hold_program: &ctx.accounts.hold_program,
-        source_hold_position_pda: &ctx.accounts.source_hold_position_pda,
     };
     hook_accounts.append_metas(&mut transfer_ix);
 
@@ -150,7 +148,8 @@ pub struct ControllerTransfer<'info> {
     )]
     pub mint_compliance_pda: AccountLoader<'info, MintCompliance>,
 
-    /// CHECK: seeds verified; forwarded to the hook. May be empty (nothing recorded).
+    /// CHECK: seeds verified; lien read by require_hold_covered and forwarded to the
+    /// hook. May be empty (nothing recorded).
     #[account(
         seeds = [pda_seeds::ACCOUNT_COMPLIANCE, mint.key().as_ref(), from.key().as_ref()],
         seeds::program = constants::TRANSFER_HOOK_PROGRAM_ID,
@@ -165,18 +164,6 @@ pub struct ControllerTransfer<'info> {
         bump,
     )]
     pub destination_account_compliance_pda: UncheckedAccount<'info>,
-
-    /// CHECK: Address verified by constraint; forwarded to the hook.
-    #[account(address = constants::HOLD_PROGRAM_ID)]
-    pub hold_program: UncheckedAccount<'info>,
-
-    /// CHECK: seeds verified; forwarded to the hook. May be empty (no holds on the source).
-    #[account(
-        seeds = [pda_seeds::HOLD_POSITION, mint.key().as_ref(), from.key().as_ref()],
-        seeds::program = constants::HOLD_PROGRAM_ID,
-        bump,
-    )]
-    pub source_hold_position_pda: UncheckedAccount<'info>,
 
     #[account(
         seeds = [

@@ -8,8 +8,7 @@ import { createTransferCheckedInstruction, TOKEN_2022_PROGRAM_ID } from "@solana
 import * as anchor from "@anchor-lang/core";
 import { AnchorError, AnchorProvider } from "@anchor-lang/core";
 import { getMint } from "./spl_token_helper";
-import { TRANSFER_HOOK_PROGRAM_ID, HOLD_PROGRAM_ID } from "../utils/address_utils";
-import { holdPositionPda } from "./hold/hold_pda_helper";
+import { TRANSFER_HOOK_PROGRAM_ID } from "../utils/address_utils";
 import { BaseWriteContext, MintContext } from "./base_helper";
 import { Program } from "@anchor-lang/core";
 import { Transfer } from "../../target/types/transfer";
@@ -114,7 +113,7 @@ async function sendTransferCheckedTransaction(
  *
  * **The trailing account order is load-bearing** and must stay in
  * ExtraAccountMetaList order — `extra_account_meta_list`, `transfer_hook_program`,
- * then the metalist's own entries (hook indices 5..=19). Token-2022 resolves the
+ * then the metalist's own entries (hook indices 5..=7). Token-2022 resolves the
  * metalist and verifies the forwarded accounts against it, so a wrong order fails
  * inside Token-2022 before the hook runs.
  */
@@ -142,9 +141,7 @@ export async function buildSplTransferCheckedInstruction(
     readonly(TRANSFER_HOOK_PROGRAM_ID),
     readonly(mintCompliancePda(callContext.mint)),
     readonly(accountCompliancePda(callContext.mint, callContext.source)),
-    readonly(accountCompliancePda(callContext.mint, callContext.destination)),
-    readonly(HOLD_PROGRAM_ID),
-    readonly(holdPositionPda(callContext.mint, callContext.source))
+    readonly(accountCompliancePda(callContext.mint, callContext.destination))
   );
 
   return instruction;
@@ -181,8 +178,8 @@ export async function batchTransfer(callContext: BatchTransferContext, args?: Ba
   const preInstructions = [anchor.web3.ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnits })];
 
   // Two remaining accounts per destination: the destination token account
-  // (writable) followed by its control-list PDA — the hook resolves the latter
-  // from the destination on every leg.
+  // (writable) followed by its AccountCompliance PDA — the hook resolves the
+  // latter from the destination on every leg.
   const transferRemainingAccounts: AccountMeta[] =
     args?.transferRemainingAccounts ??
     callContext.destinations.flatMap((destination) => [
@@ -200,8 +197,6 @@ export async function batchTransfer(callContext: BatchTransferContext, args?: Ba
       transferHookProgram: TRANSFER_HOOK_PROGRAM_ID,
       mintCompliancePda: mintCompliancePda(callContext.mint),
       sourceAccountCompliancePda: accountCompliancePda(callContext.mint, callContext.source),
-      holdProgram: HOLD_PROGRAM_ID,
-      sourceHoldPositionPda: holdPositionPda(callContext.mint, callContext.source),
       token2022Program: TOKEN_2022_PROGRAM_ID,
     })
     .remainingAccounts(transferRemainingAccounts)

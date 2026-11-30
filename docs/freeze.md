@@ -56,7 +56,7 @@ pub enum ErrorCode {
 }
 ```
 
-`AccountFrozen` (full-freeze side already set / source fully frozen), `InsufficientUnfrozenBalance` (locked amount no longer covered by the balance) and `AccountCompliancePdaMismatch` (a batch entry's `account_compliance_pda` is not the derived one, from `common::verify_account_compliance_pda`) live in `common::CommonError`, next to the shared readers they come from (`transfer-hook` and `hold` cannot depend on this crate) (see [`common.md`](common.md#function-freeze_status)).
+`AccountFrozen` (full-freeze side already set / source fully frozen), `InsufficientUnfrozenBalance` (locked amount no longer covered by the balance) and `AccountCompliancePdaMismatch` (a batch entry's `account_compliance_pda` is not the derived one, from `common::verify_account_compliance_pda`) live in `common::CommonError`, next to the shared readers they come from (`transfer-hook` and `hold` cannot depend on this crate) (see [`common.md`](common.md#function-account_compliance)).
 
 ---
 

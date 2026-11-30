@@ -76,6 +76,13 @@ impl AccountCompliance {
     pub fn is_fully_frozen(&self) -> bool {
         self.fully_frozen != 0
     }
+
+    /// Partial freeze + holds: the part of the balance the holder cannot spend.
+    pub fn total_locked(&self) -> Result<u64> {
+        self.frozen_balance
+            .checked_add(self.held_amount)
+            .ok_or(error!(crate::CommonError::InsufficientUnfrozenBalance))
+    }
 }
 
 impl Discriminator for AccountCompliance {

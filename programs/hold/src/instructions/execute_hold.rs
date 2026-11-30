@@ -4,14 +4,15 @@ use anchor_spl::token_interface::{Mint, TokenAccount};
 use common::program_ids as constants;
 use common::state::{AssetClassVersion, AssetConfiguration, MintCompliance};
 use common::{
-    freeze_status, pda_seeds, pda_utils, require_active, require_functionality,
+    account_compliance, pda_seeds, pda_utils, require_active, require_functionality,
     require_locked_balance_covered, require_not_paused, verify_transfer_control_mode, CommonError,
 };
 use operations::cpi::accounts::HoldTransfer;
 
 use crate::errors::ErrorCode;
 use crate::events::HoldExecuted;
-use crate::state::{Hold, HoldPosition, HoldStatus};
+use crate::registry::RegistryWriter;
+use crate::state::{Hold, HoldStatus};
 
 pub fn execute_hold<'info>(
     ctx: Context<'info, ExecuteHold<'info>>,
@@ -51,25 +52,29 @@ pub fn execute_hold<'info>(
             &ctx.accounts.destination_account_compliance_pda,
         ],
     )?;
-    let freeze_status = freeze_status(&ctx.accounts.source_account_compliance_pda)?;
-    require!(!freeze_status.fully_frozen, CommonError::AccountFrozen);
+    let source = account_compliance(&ctx.accounts.source_account_compliance_pda)?;
+    require!(!source.is_fully_frozen(), CommonError::AccountFrozen);
 
-    let held_after = ctx
-        .accounts
-        .hold_position
+    // Pre-debit: the executed `amount` is still part of `held_amount` here.
+    let source_token_info = ctx.accounts.source_token.to_account_info();
+    require_locked_balance_covered(&source_token_info, source.total_locked()?)?;
+
+    let held_after = source
         .held_amount
         .checked_sub(amount)
         .ok_or(ErrorCode::HeldAmountUnderflow)?;
-
-    let source_token_info = ctx.accounts.source_token.to_account_info();
-    let total_locked = freeze_status
-        .frozen_balance
-        .checked_add(held_after)
-        .and_then(|locked| locked.checked_add(amount))
-        .ok_or(ErrorCode::HeldAmountUnderflow)?;
-    require_locked_balance_covered(&source_token_info, total_locked)?;
-
-    ctx.accounts.hold_position.held_amount = held_after;
+    RegistryWriter {
+        registry_writer: &ctx.accounts.registry_writer,
+        bump: ctx.bumps.registry_writer,
+        mint: &ctx.accounts.mint.to_account_info(),
+    }
+    .set_held_amount(
+        &ctx.accounts.escrow,
+        &ctx.accounts.system_program,
+        &source_token_info,
+        &ctx.accounts.source_account_compliance_pda,
+        held_after,
+    )?;
 
     let hold = &mut ctx.accounts.hold_record;
     hold.current_amount = hold
@@ -108,8 +113,6 @@ pub fn execute_hold<'info>(
                     .accounts
                     .destination_account_compliance_pda
                     .to_account_info(),
-                hold_program: ctx.accounts.hold_program.to_account_info(),
-                source_hold_position_pda: ctx.accounts.hold_position.to_account_info(),
                 token_2022_program: ctx.accounts.token_2022_program.to_account_info(),
             },
             &[hold_authority_signer_seeds.as_slice()],
@@ -134,6 +137,7 @@ pub fn execute_hold<'info>(
 #[derive(Accounts)]
 #[instruction(hold_id: u64)]
 pub struct ExecuteHold<'info> {
+    #[account(mut)]
     pub escrow: Signer<'info>,
 
     #[account(
@@ -158,13 +162,6 @@ pub struct ExecuteHold<'info> {
         token::token_program = token_2022_program,
     )]
     pub destination_token: Box<InterfaceAccount<'info, TokenAccount>>,
-
-    #[account(
-        mut,
-        seeds = [pda_seeds::HOLD_POSITION, mint.key().as_ref(), source_token.key().as_ref()],
-        bump = hold_position.bump,
-    )]
-    pub hold_position: Box<Account<'info, HoldPosition>>,
 
     #[account(
         mut,
@@ -227,9 +224,11 @@ pub struct ExecuteHold<'info> {
     )]
     pub asset_class_version_pda: AccountLoader<'info, AssetClassVersion>,
 
-    /// CHECK: seeds verified; may be empty (nothing recorded). Owner and discriminator
-    /// checked by the common readers (freeze + control list); forwarded to operations.
+    /// CHECK: seeds verified; owner and discriminator checked by the common readers
+    /// (locks + control list); written by the transfer-hook::set_held_amount CPI and
+    /// forwarded to operations.
     #[account(
+        mut,
         seeds = [pda_seeds::ACCOUNT_COMPLIANCE, mint.key().as_ref(), source_token.key().as_ref()],
         seeds::program = constants::TRANSFER_HOOK_PROGRAM_ID,
         bump,
@@ -245,9 +244,12 @@ pub struct ExecuteHold<'info> {
     )]
     pub destination_account_compliance_pda: UncheckedAccount<'info>,
 
-    /// CHECK: Address verified by constraint; forwarded to operations for the metalist.
-    #[account(address = constants::HOLD_PROGRAM_ID)]
-    pub hold_program: UncheckedAccount<'info>,
+    /// CHECK: Address verified by seeds/bump; signs the set_held_amount CPI, which
+    /// accepts only this PDA.
+    #[account(seeds = [pda_seeds::REGISTRY_WRITER], bump)]
+    pub registry_writer: UncheckedAccount<'info>,
 
     pub token_2022_program: Program<'info, Token2022>,
+
+    pub system_program: Program<'info, System>,
 }

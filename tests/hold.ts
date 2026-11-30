@@ -38,13 +38,7 @@ import {
 import { TRANSFER_CONTROL_WHITELIST } from "./program_helpers/transfer_control/transfer_control_instruction_helper";
 import { splTransfer } from "./program_helpers/transfer_helper";
 import { requestAirdrop } from "./program_helpers/account_helper";
-import {
-  getHold,
-  getHoldPosition,
-  getHoldPositionNullable,
-  holdPositionPda,
-  setHoldRecord,
-} from "./program_helpers/hold/hold_pda_helper";
+import { getHold, getHeldAmount, getHoldPosition, setHoldRecord } from "./program_helpers/hold/hold_pda_helper";
 import {
   controllerCreateHold,
   createHold,
@@ -59,6 +53,7 @@ import {
   releaseHold,
 } from "./program_helpers/hold/hold_instruction_helper";
 import { setRoles } from "./program_helpers/access_control/access_control_pda_helper";
+import { accountCompliancePda, getAccountCompliance } from "./program_helpers/transfer_hook/transfer_hook_pda_helper";
 import { ROLE_ADMIN, ROLE_CONTROLLER } from "./utils/roles";
 
 const MINT_DECIMALS = 6;
@@ -123,10 +118,10 @@ describe("hold", () => {
       assert.equal(tokenAccount.amount.toString(), MINT_AMOUNT.toString());
 
       const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toString(), HOLD_AMOUNT.toString());
       assert.equal(position.holdCount.toNumber(), 1);
       assert.equal(position.mint.toBase58(), mint.toBase58());
       assert.equal(position.tokenAccount.toBase58(), holderTokenAccount.toBase58());
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toString(), HOLD_AMOUNT.toString());
 
       const hold = await getHold(mint, holderTokenAccount, holdId);
       assert.equal(hold.escrow.toBase58(), escrowKeypair.publicKey.toBase58());
@@ -155,7 +150,10 @@ describe("hold", () => {
       assert.equal(holdId.toNumber(), 2);
       const position = await getHoldPosition(mint, holderTokenAccount);
       assert.equal(position.holdCount.toNumber(), 2);
-      assert.equal(position.heldAmount.toString(), HOLD_AMOUNT.add(new anchor.BN(100)).toString());
+      assert.equal(
+        (await getHeldAmount(mint, holderTokenAccount)).toString(),
+        HOLD_AMOUNT.add(new anchor.BN(100)).toString()
+      );
     });
 
     it("create_hold: leaves destination unset when none is pinned", async () => {
@@ -277,8 +275,7 @@ describe("hold", () => {
 
       await createHold({ authority: holderKeypair, mint, tokenAccount: holderTokenAccount }, { amount: HOLD_AMOUNT });
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toString(), HOLD_AMOUNT.toString());
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toString(), HOLD_AMOUNT.toString());
     });
 
     it("create_hold: succeeds even when the pinned destination is not in the control list", async () => {
@@ -326,8 +323,8 @@ describe("hold", () => {
       assert.equal(tokenAccount.amount.toString(), MINT_AMOUNT.toString());
 
       const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toString(), HOLD_AMOUNT.toString());
       assert.equal(position.holdCount.toNumber(), 1);
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toString(), HOLD_AMOUNT.toString());
 
       const hold = await getHold(mint, holderTokenAccount, holdId);
       assert.equal(hold.tokenAccount.toBase58(), holderTokenAccount.toBase58());
@@ -369,8 +366,8 @@ describe("hold", () => {
       assert.equal(holdId.toNumber(), 2, "picks up the hold_count left by create_hold");
 
       const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toString(), HOLD_AMOUNT.muln(2).toString());
       assert.equal(position.holdCount.toNumber(), 2);
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toString(), HOLD_AMOUNT.muln(2).toString());
     });
 
     it("controller_create_hold: cannot exceed the available balance", async () => {
@@ -393,8 +390,7 @@ describe("hold", () => {
         { amount: HOLD_AMOUNT, escrow: escrowKeypair.publicKey, destination: recipientTokenAccount }
       );
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toString(), HOLD_AMOUNT.toString());
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toString(), HOLD_AMOUNT.toString());
 
       // The commitment exists, but neither side is in the control list yet, so it cannot
       // be delivered until eligibility catches up — only released or reclaimed.
@@ -419,8 +415,11 @@ describe("hold", () => {
         { holdId, amount: HOLD_AMOUNT }
       );
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toNumber(), 0, "the resolution paths do not care who created the hold");
+      assert.equal(
+        (await getHeldAmount(mint, holderTokenAccount)).toNumber(),
+        0,
+        "the resolution paths do not care who created the hold"
+      );
 
       const hold = await getHold(mint, holderTokenAccount, holdId);
       assert.deepEqual(hold.status, { closed: {} });
@@ -494,8 +493,7 @@ describe("hold", () => {
       assert.equal(source.amount.toString(), MINT_AMOUNT.sub(HOLD_AMOUNT).toString());
       assert.equal(destination.amount.toString(), HOLD_AMOUNT.toString());
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toNumber(), 0, "the lien should be gone");
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toNumber(), 0, "the lien should be gone");
 
       const hold = await getHold(mint, holderTokenAccount, new anchor.BN(1));
       assert.equal(hold.currentAmount.toNumber(), 0);
@@ -516,8 +514,7 @@ describe("hold", () => {
         { amount: half }
       );
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toString(), HOLD_AMOUNT.sub(half).toString());
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toString(), HOLD_AMOUNT.sub(half).toString());
 
       const hold = await getHold(mint, holderTokenAccount, new anchor.BN(1));
       assert.equal(hold.currentAmount.toString(), HOLD_AMOUNT.sub(half).toString());
@@ -671,8 +668,7 @@ describe("hold", () => {
       const tokenAccount = await getTokenAccount(holderTokenAccount);
       assert.equal(tokenAccount.amount.toString(), MINT_AMOUNT.toString(), "release moves no tokens");
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toNumber(), 0);
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toNumber(), 0);
 
       const hold = await getHold(mint, holderTokenAccount, new anchor.BN(1));
       assert.deepEqual(hold.status, { closed: {} });
@@ -688,8 +684,7 @@ describe("hold", () => {
 
       await releaseHold({ escrow: escrowKeypair, mint, tokenAccount: holderTokenAccount }, { amount: half });
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toString(), HOLD_AMOUNT.sub(half).toString());
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toString(), HOLD_AMOUNT.sub(half).toString());
 
       const hold = await getHold(mint, holderTokenAccount, new anchor.BN(1));
       assert.deepEqual(hold.status, { active: {} });
@@ -706,8 +701,7 @@ describe("hold", () => {
 
       await releaseHold({ escrow: escrowKeypair, mint, tokenAccount: holderTokenAccount }, { amount: HOLD_AMOUNT });
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toNumber(), 0);
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toNumber(), 0);
     });
 
     it("release_hold: still works after the mint is deactivated, so a lien is never stuck", async () => {
@@ -715,8 +709,7 @@ describe("hold", () => {
 
       await releaseHold({ escrow: escrowKeypair, mint, tokenAccount: holderTokenAccount }, { amount: HOLD_AMOUNT });
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toNumber(), 0);
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toNumber(), 0);
     });
 
     // The functionality gate covers the whole capability, matching the single
@@ -769,8 +762,7 @@ describe("hold", () => {
 
       const { signature } = await reclaimHold({ caller: stranger, mint, tokenAccount: holderTokenAccount });
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toNumber(), 0);
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toNumber(), 0);
 
       const hold = await getHold(mint, holderTokenAccount, new anchor.BN(1));
       assert.equal(hold.currentAmount.toNumber(), 0);
@@ -865,8 +857,7 @@ describe("hold", () => {
       const source = await getTokenAccount(holderTokenAccount);
       assert.equal(source.amount.toString(), "0");
 
-      const position = await getHoldPosition(mint, holderTokenAccount);
-      assert.equal(position.heldAmount.toNumber(), 0);
+      assert.equal((await getHeldAmount(mint, holderTokenAccount)).toNumber(), 0);
     });
 
     it("burn: cannot burn tokens covered by a hold", async () => {
@@ -913,18 +904,18 @@ describe("hold", () => {
       assert.equal(source.amount.toString(), HOLD_AMOUNT.toString());
     });
 
-    it("batch_burn: rejects a caller that substitutes another account's hold position", async () => {
+    it("batch_burn: rejects a caller that substitutes another account's compliance record", async () => {
       // The remaining accounts cannot be validated by a `seeds` constraint, so the
-      // program re-derives the hold position. Pointing the lien reader at an
+      // program re-derives the AccountCompliance PDA. Pointing the lien reader at an
       // unrelated (empty) PDA would otherwise fake a zero lien.
-      await assertFails("HoldPositionPdaMismatch", () =>
+      await assertFails("AccountCompliancePdaMismatch", () =>
         batchBurnTokens(
           { authority: controllerKeypair, mint, sources: [holderTokenAccount] },
           {
             amounts: [MINT_AMOUNT],
             remainingAccounts: [
               { pubkey: holderTokenAccount, isWritable: true, isSigner: false },
-              { pubkey: holdPositionPda(mint, recipientTokenAccount), isWritable: false, isSigner: false },
+              { pubkey: accountCompliancePda(mint, recipientTokenAccount), isWritable: false, isSigner: false },
             ],
           }
         )
@@ -969,7 +960,7 @@ describe("hold", () => {
 
     const otherAccount = await createTokenAccount({ mint, owner: holder });
     assert.isNull(
-      await getHoldPositionNullable(mint, otherAccount),
+      await getAccountCompliance(mint, otherAccount),
       "a second token account of the same owner carries no lien"
     );
   });
