@@ -203,10 +203,13 @@ pub const ROLE_PAUSER: u16 = 6;              // guards pause / unpause
 pub const ROLE_FREEZE_MANAGER: u16 = 7;      // guards freeze / unfreeze / partial-freeze
 pub const ROLE_DEACTIVATE: u16 = 8;
 pub const ROLE_CUSTOM_DATA_MANAGER: u16 = 9; // guards metadata update / remove
+pub const ROLE_CAP: u16 = 10;
+pub const ROLE_DOCUMENT_MANAGER: u16 = 11;
+pub const ROLE_NOMINAL_VALUE: u16 = 12;
 pub const ROLES_MASK_OFFSET: usize = 8 + 8;  // discriminator + Roles header; where the mask starts
 ```
 
-Mirrors `common::functionalities` but for `access-control` roles: a flat, append-only `u16`
+See [`roles.md`](roles.md) for which instructions each role gates. Mirrors `common::functionalities` but for `access-control` roles: a flat, append-only `u16`
 counter (a unit test asserts the constants are sequential from 0). `ROLES_MASK_OFFSET` records
 where the mask begins in a serialized `Roles` account; it is no longer used by `require_role`
 (which now takes a typed `Ref<Roles>` and reads the `.mask` field directly).
