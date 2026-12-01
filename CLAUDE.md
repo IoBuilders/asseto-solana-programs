@@ -198,6 +198,7 @@ Auxiliary instructions cannot be called by any external wallet. `take_snapshot` 
 | Seeds | Owner | Purpose |
 |---|---|---|
 | `["asset_configuration", mint]` | `deploy` | Stores the asset-class PDA seed (`asset_class_config_id`, `asset_class_version_id`) + bump; type `common::state::AssetConfiguration` |
+| `["mint", deployer, salt]` | `deploy` | The Token-2022 mint itself — a PDA created by `deploy_mint`; `salt` is 32 opaque bytes chosen by the consumer (our backend: `sha256(asset_id)`); owned by Token-2022 |
 | `["temp_mint_authority", mint]` | `deploy` | Ephemeral signing key during `deploy_mint` only |
 | `["mint_authority", mint]` | `mint` | Token-2022 mint authority |
 | `["metadata_update_authority", mint]` | `metadata-update` | Token-2022 metadata update authority |

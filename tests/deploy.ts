@@ -1,7 +1,7 @@
 import * as anchor from "@anchor-lang/core";
 import { AnchorError } from "@anchor-lang/core";
 import { SendTransactionError } from "@solana/web3.js";
-import { Keypair } from "@solana/web3.js";
+import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import {
   getMetadataPointerState,
   getPermanentDelegate,
@@ -9,8 +9,18 @@ import {
   getPermissionedBurn,
 } from "@solana/spl-token";
 import { assert } from "chai";
-import { deployMint, getMintDeployedEvent } from "./program_helpers/deploy/deploy_instruction_helper";
-import { assetConfigurationPdaWithBump, getAssetConfiguration } from "./program_helpers/deploy/deploy_pda_helper";
+import { DEPLOY_PROGRAM_ID } from "./utils/address_utils";
+import {
+  deployMint,
+  getMintDeployedEvent,
+  newAssetId,
+  saltFromAssetId,
+} from "./program_helpers/deploy/deploy_instruction_helper";
+import {
+  assetConfigurationPdaWithBump,
+  getAssetConfiguration,
+  mintPda,
+} from "./program_helpers/deploy/deploy_pda_helper";
 import { permanentDelegatePda, permissionedBurnPda } from "./program_helpers/operations/operations_pda_helper";
 import { pausableAuthorityPda } from "./program_helpers/pause/pause_pda_helper";
 import { mintAuthorityPda } from "./program_helpers/mint/mint_pda_helper";
@@ -46,9 +56,11 @@ describe("deploy", () => {
 
   it("deploy_mint: deploys a Token-2022 mint with all extensions and metadata", async () => {
     const deployer = provider.wallet.payer;
+    const assetId = newAssetId();
     const { mint, signature } = await deployMint(
       { deployer },
       {
+        assetId,
         decimals: MINT_DECIMALS,
         name: MINT_NAME,
         symbol: MINT_SYMBOL,
@@ -130,6 +142,12 @@ describe("deploy", () => {
     // Verify the stored bump is consistent with the derived PDA address.
     const [, expectedBump] = assetConfigurationPdaWithBump(mint);
     assert.equal(assetConfigurationAccount.bump, expectedBump, "stored bump should match the canonical PDA bump");
+    assert.deepEqual(assetConfigurationAccount.salt, Array.from(saltFromAssetId(assetId)), "stored salt should match");
+    assert.equal(
+      assetConfigurationAccount.deployer.toBase58(),
+      deployer.publicKey.toBase58(),
+      "stored deployer should match"
+    );
     // The asset-class PDA seed (config_id, version_id) is persisted verbatim.
     assert.equal(
       assetConfigurationAccount.assetClassConfigId.toNumber(),
@@ -164,6 +182,12 @@ describe("deploy", () => {
     assert.isNotNull(event, "MintDeployed event should be emitted");
     assert.equal(event!.mint.toBase58(), mint.toBase58(), "event mint should match the deployed mint");
     assert.equal(event!.deployer.toBase58(), deployer.publicKey.toBase58(), "event deployer should match");
+    assert.deepEqual(event!.salt, Array.from(saltFromAssetId(assetId)), "event salt should match");
+    assert.equal(
+      mint.toBase58(),
+      mintPda(deployer.publicKey, saltFromAssetId(assetId)).toBase58(),
+      "mint should be the PDA"
+    );
     assert.equal(event!.decimals, MINT_DECIMALS);
     assert.equal(event!.name, MINT_NAME);
     assert.equal(event!.symbol, MINT_SYMBOL);
@@ -191,13 +215,13 @@ describe("deploy", () => {
   });
 
   it("deploy_mint: fails when attempting to deploy an already-deployed mint", async () => {
-    const mint = Keypair.generate();
-    await deployMint({ mint });
+    const assetId = newAssetId();
+    await deployMint({}, { assetId });
 
     // Attempt to deploy the same mint again (by using the same mint pda) — asset_configuration_pda already exists,
     // so Anchor's `init` constraint rejects it before the instruction body runs.
     try {
-      await deployMint({ mint });
+      await deployMint({}, { assetId });
 
       assert.fail("Expected re-deploy to fail but it succeeded");
     } catch (err) {
@@ -208,6 +232,36 @@ describe("deploy", () => {
         "transaction logs should mention account already in use"
       );
     }
+  });
+
+  it("deploy_mint: succeeds when the mint PDA address was pre-funded with lamports", async () => {
+    const deployer = provider.wallet.payer;
+    const assetId = newAssetId();
+    const address = mintPda(deployer.publicKey, saltFromAssetId(assetId));
+    await provider.sendAndConfirm(
+      new Transaction().add(
+        SystemProgram.transfer({ fromPubkey: deployer.publicKey, toPubkey: address, lamports: 1_000_000 })
+      )
+    );
+
+    const { mint } = await deployMint({ deployer }, { assetId });
+
+    assert.equal(mint.toBase58(), address.toBase58());
+    assert.equal((await getMint(mint)).decimals, 6);
+  });
+
+  it("deploy_mint: the mint can be located from the salt alone with a memcmp on AssetConfiguration", async () => {
+    const assetId = newAssetId();
+    const salt = saltFromAssetId(assetId);
+    const { mint } = await deployMint({}, { assetId });
+
+    const found = await provider.connection.getProgramAccounts(DEPLOY_PROGRAM_ID, {
+      commitment: "confirmed",
+      filters: [{ dataSize: 89 }, { memcmp: { offset: 25, bytes: new PublicKey(salt).toBase58() } }],
+    });
+
+    assert.lengthOf(found, 1, "exactly one AssetConfiguration should match the salt");
+    assert.equal(found[0].pubkey.toBase58(), assetConfigurationPdaWithBump(mint)[0].toBase58());
   });
 
   it("deploy_mint: fails with AssetClassVersionNotFinalized when the asset-class version is still a draft", async () => {

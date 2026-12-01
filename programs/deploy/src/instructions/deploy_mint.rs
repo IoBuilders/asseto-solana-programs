@@ -41,36 +41,36 @@ pub struct DeployMintParams {
     pub additional_metadata: Vec<MetadataField>,
     pub asset_class_config_id: u64,
     pub asset_class_version_id: u64,
+    /// Opaque salt of the mint PDA; the program does not interpret it, the consumer chooses how to
+    /// compute it (e.g. `sha256(asset_id)`).
+    pub salt: [u8; 32],
 }
 
-pub fn deploy_mint(ctx: Context<DeployMint>, params: DeployMintParams) -> Result<()> {
-    let mint_key = ctx.accounts.mint.key();
-    let token_program_id = ctx.accounts.token_2022_program.key();
-
-    // ── 1. Size calculation ──────────────────────────────────────────────────
-    //
-    // try_calculate_account_len only handles fixed-length extensions.
-    // TokenMetadata is variable-length: initialize_token_metadata (step 8)
-    // reallocates the account itself, so the account is created with
-    // base_size only.
-    //
-    // However, initialize_mint2 (step 7) validates that the allocated account
-    // length exactly matches try_calculate_account_len for the extensions
-    // already written — so the account must be exactly base_size at that
-    // point, not base_size + metadata.
-    //
-    // The account is pre-funded with lamports for the full size (base +
-    // metadata) so that the realloc inside initialize_token_metadata succeeds
-    // without requiring a separate lamport transfer.
-
-    let base_size = ExtensionType::try_calculate_account_len::<MintState>(&[
+// The set of fixed-length extensions must match exactly the ones initialized in steps 3–7:
+// `initialize_mint2` rejects the mint unless the allocated length equals the length recomputed
+// from the extensions already written. Used as the `init` space of the `mint` PDA.
+fn mint_base_size() -> Result<usize> {
+    ExtensionType::try_calculate_account_len::<MintState>(&[
         ExtensionType::PermanentDelegate,
         ExtensionType::MetadataPointer,
         ExtensionType::Pausable,
         ExtensionType::TransferHook,
         ExtensionType::PermissionedBurn,
     ])
-    .map_err(|_| error!(ErrorCode::InvalidMintAccountSize))?;
+    .map_err(|_| error!(ErrorCode::InvalidMintAccountSize))
+}
+
+pub fn deploy_mint(ctx: Context<DeployMint>, params: DeployMintParams) -> Result<()> {
+    let mint_key = ctx.accounts.mint.key();
+    let token_program_id = ctx.accounts.token_2022_program.key();
+
+    // ── 2. Fund the mint for its final size ──────────────────────────────────
+    //
+    // Anchor's `init` already created the mint PDA at `base_size` (Token-2022-owned) and funded
+    // it for that size only. TokenMetadata is variable-length and `initialize_token_metadata`
+    // (step 9) reallocates the account itself, so top up the lamports for base + metadata here
+    // so that realloc succeeds.
+    let base_size = ctx.accounts.mint.data_len();
 
     let metadata_tlv_size = TokenMetadata {
         name: params.name.clone(),
@@ -86,27 +86,21 @@ pub fn deploy_mint(ctx: Context<DeployMint>, params: DeployMintParams) -> Result
     .tlv_size_of()
     .map_err(|_| error!(ErrorCode::InvalidMintAccountSize))?;
 
-    // Fund for the full final size, but allocate only base_size bytes.
     let lamports = ctx
         .accounts
         .rent
-        .minimum_balance(base_size + metadata_tlv_size);
-
-    // ── 2. Create mint account ───────────────────────────────────────────────
-    invoke(
-        &system_instruction::create_account(
-            ctx.accounts.payer.key,
-            &mint_key,
-            lamports,
-            base_size as u64,
-            &token_program_id,
-        ),
-        &[
-            ctx.accounts.payer.to_account_info(),
-            ctx.accounts.mint.to_account_info(),
-            ctx.accounts.system_program.to_account_info(),
-        ],
-    )?;
+        .minimum_balance(base_size + metadata_tlv_size)
+        .saturating_sub(ctx.accounts.mint.lamports());
+    if lamports > 0 {
+        invoke(
+            &system_instruction::transfer(ctx.accounts.payer.key, &mint_key, lamports),
+            &[
+                ctx.accounts.payer.to_account_info(),
+                ctx.accounts.mint.to_account_info(),
+                ctx.accounts.system_program.to_account_info(),
+            ],
+        )?;
+    }
 
     // ── 3. MetadataPointer — must precede initialize_mint2 ──────────────────
     invoke(
@@ -289,6 +283,8 @@ pub fn deploy_mint(ctx: Context<DeployMint>, params: DeployMintParams) -> Result
         ctx.accounts.asset_configuration_pda.asset_class_version_id = asset_class_version.version;
     }
     ctx.accounts.asset_configuration_pda.bump = ctx.bumps.asset_configuration_pda;
+    ctx.accounts.asset_configuration_pda.salt = params.salt;
+    ctx.accounts.asset_configuration_pda.deployer = ctx.accounts.deployer.key();
 
     // ── 14. Initialize the hook's per-mint state ─────────────────────────────
     let transfer_hook_execute_enabled = is_functionality_enabled(
@@ -339,6 +335,7 @@ pub fn deploy_mint(ctx: Context<DeployMint>, params: DeployMintParams) -> Result
     emit_cpi!(MintDeployed {
         mint: mint_key,
         deployer: ctx.accounts.deployer.key(),
+        salt: params.salt,
         decimals: params.decimals,
         name: event_name,
         symbol: event_symbol,
@@ -383,9 +380,16 @@ pub struct DeployMint<'info> {
     )]
     pub asset_class_version_pda: AccountLoader<'info, AssetClassVersion>,
 
-    /// CHECK: Uninitialized account validated entirely by Token-2022 during
+    /// CHECK: PDA created here (owned by Token-2022); its state is validated by Token-2022 during
     /// the extension and mint initialization CPIs below.
-    #[account(mut, signer)]
+    #[account(
+        init,
+        payer = payer,
+        space = mint_base_size()?,
+        owner = anchor_spl::token_2022::ID,
+        seeds = [pda_seeds::MINT, deployer.key().as_ref(), &params.salt],
+        bump,
+    )]
     pub mint: UncheckedAccount<'info>,
 
     /// CHECK: PDA ownership proven by the seeds/bump constraint.

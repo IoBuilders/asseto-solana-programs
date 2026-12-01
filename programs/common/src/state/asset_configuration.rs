@@ -14,6 +14,8 @@ pub struct AssetConfiguration {
     pub asset_class_config_id: u64,
     pub asset_class_version_id: u64,
     pub bump: u8,
+    pub salt: [u8; 32],
+    pub deployer: Pubkey,
 }
 
 impl Discriminator for AssetConfiguration {
@@ -64,6 +66,8 @@ mod tests {
             asset_class_config_id: 0x1122_3344_5566_7788,
             asset_class_version_id: 0x99AA_BBCC_DDEE_FF00,
             bump: 7,
+            salt: [3; 32],
+            deployer: Pubkey::new_unique(),
         };
 
         let mut data = AssetConfiguration::DISCRIMINATOR.to_vec();

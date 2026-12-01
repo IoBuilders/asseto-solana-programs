@@ -7,6 +7,12 @@ pub fn asset_configuration_seeds<'info>(mint: &'info Pubkey) -> Vec<&'info [u8]>
     vec![ASSET_CONFIGURATION, mint.as_ref()]
 }
 
+pub const MINT: &[u8] = b"mint";
+
+pub fn mint_seeds<'info>(deployer: &'info Pubkey, salt: &'info [u8; 32]) -> Vec<&'info [u8]> {
+    vec![MINT, deployer.as_ref(), salt.as_ref()]
+}
+
 pub const TEMP_MINT_AUTHORITY_SEED: &[u8] = b"temp_mint_authority";
 
 pub fn temp_mint_authority_seeds<'info>(mint: &'info Pubkey) -> Vec<&'info [u8]> {
