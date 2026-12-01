@@ -2,6 +2,8 @@
 
 Program ID: `64THHYmfoHeWxbZQYq8yRsQJYydfd7yPa6MzNgebiJLm`
 
+> **Diagrams:** [7. Asset data](images/AssetDataDesign.drawio.png)
+
 Records a maximum supply for a mint in a typed PDA, one per mint. The cap is stored as a plain on-chain value in raw mint units — the same unit as the Token-2022 mint's `supply` field, so no scaling is applied.
 
 `cap` stores the cap and exposes the check that enforces it, but never enforces it itself — the programs that move supply do, by calling `require_within_max_supply` (see below). Today that is `mint::mint` and `mint::batch_mint`.

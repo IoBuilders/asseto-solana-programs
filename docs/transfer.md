@@ -2,6 +2,8 @@
 
 Program ID: `Fa5VLqopKp6cokXJreYeNNmUG8F9AaE4CUBnGQvtdq7Q`
 
+> **Diagrams:** [3. Transfer hook](images/TransferHookDesign.drawio.png)
+
 Hosts the one transfer topology Token-2022 cannot express on its own: `batch_transfer`,
 one source holder fanning tokens out to many destinations in a single instruction.
 Nothing else lives here. There is no wrapper for the singular transfer and no

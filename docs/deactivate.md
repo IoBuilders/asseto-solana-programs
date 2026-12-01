@@ -2,6 +2,8 @@
 
 Program ID: `H2iRjVVKsKQMAnJKqiTfW2LGvT1G9tDqQ81DzRjxfX7V`
 
+> **Diagrams:** [3. Transfer hook](images/TransferHookDesign.drawio.png)
+
 Permanently deactivates a Token-2022 mint by setting the `deactivated` flag in the transfer hook's `MintCompliance` record (`["mint_compliance", mint]`). That flag is the single source of truth: every other program checks it through `transfer_hook::compliance::require_active` before executing, and `transfer-hook::execute` checks it on every transfer.
 
 Deactivation is intentionally one-way: there is no `reactivate` instruction, and `set_deactivated` can only set the flag, never clear it.

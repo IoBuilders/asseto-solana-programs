@@ -2,6 +2,8 @@
 
 Program ID: `8L1kqDvAYC9dQXNNNnZbABtRbHGjzoxSgAPzbQZmwmSd`
 
+> **Diagrams:** [3. Transfer hook](images/TransferHookDesign.drawio.png)
+
 Controls all programmatic freezing. A freeze is recorded in the transfer hook's per-account compliance record, `AccountCompliance` (`["account_compliance", mint, token_account]`, owned by `transfer-hook` — see [`transfer-hook.md`](transfer-hook.md#state-compliance-registry)), which is the single source of truth for both freeze sides. This program holds no state of its own: it validates, then writes the record through a CPI to `transfer-hook::set_freeze`, signed by its `["registry_writer"]` PDA — the only writer the hook accepts for those fields (ADR option C, the same pattern `deactivate` uses for `MintCompliance.deactivated`).
 
 No Token-2022 account state is ever changed, and no instruction here signs a Token-2022 CPI. This program owns no Token-2022 authority: mints are deployed with their freeze authority set to `None`, irreversibly (see [deploy.md](deploy.md)), so a token-level freeze is not available to it.

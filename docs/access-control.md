@@ -2,6 +2,8 @@
 
 Program ID: `GpyjQqBWux3JYqxKCXFrDbWZmhFWBJWVaVivkBW2DL2w`
 
+> **Diagrams:** [4. Platform & roles](images/Platform&rolesDesign.drawio.png)
+
 Role-based access control per mint. Each `(mint, account)` pair has a bit-mask PDA
 in which bit `i = 1` means role `i` is granted to that account on that mint.
 `grant_roles` turns bits on, `revoke_roles` turns them off.

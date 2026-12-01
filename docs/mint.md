@@ -2,6 +2,8 @@
 
 Program ID: `BgVv7zYbf3L4ECwaeNoNqD6unKWvQtgTwRJ2Dma7iSHQ`
 
+> **Diagrams:** [2. Mint & authorities](images/MintAndAuthoritiesDesign.drawio.png) · [7. Asset data](images/AssetDataDesign.drawio.png)
+
 Controls token minting. Owns the `["mint_authority", mint]` PDA that was set as the Token-2022 mint authority during `deploy_mint`. Minting is role-gated: the `authority` signer must hold `ROLE_ISSUER` on this mint (checked against its `access-control` `Roles` PDA via `require_role`).
 
 ---

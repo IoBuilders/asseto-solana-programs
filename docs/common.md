@@ -2,6 +2,8 @@
 
 No program ID. No entrypoint. This is a Rust library crate imported by all other programs in the workspace.
 
+> **Diagrams:** [1. Programs](images/ProgramsDesign.drawio.png) · [4. Platform & roles](images/Platform&rolesDesign.drawio.png)
+
 All logic and types that are shared across programs live here. Adding a dependency from any program to `common` does not create a circular dependency because `common` has no dependencies on any program in this workspace.
 
 The compliance registry is **not** here: its records (`MintCompliance` / `AccountCompliance`), their readers (`require_active`, `account_compliance`, `verify_transfer_control_mode`, `require_hold_covered`, …) and `HookAccounts` live in `transfer-hook` — see [`transfer-hook.md`](transfer-hook.md#module-compliance). What stays here is what they share with the rest of the workspace: the seeds (`pda_seeds::MINT_COMPLIANCE`, `ACCOUNT_COMPLIANCE`, `REGISTRY_WRITER`), the program IDs and the `CommonError` variants they raise.

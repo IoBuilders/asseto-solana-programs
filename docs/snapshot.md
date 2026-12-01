@@ -2,6 +2,8 @@
 
 Program ID: `hgUtrpstViwxutrkoVXwQh3GQC18wHAmuAvYFTNiV2M`
 
+> **Diagrams:** [6. Bond lifecycle](images/BondLifecycleDesign.drawio.png)
+
 Records an immutable Merkle-root commitment for a mint at a point in time, indexed by a monotonically-increasing snapshot id. A holder's balance at a given snapshot is proven against that snapshot's root via an off-chain Merkle proof, rather than by reading any on-chain per-holder history.
 
 Snapshots are taken exclusively by `coupon::create_coupon`, which CPIs `take_snapshot` signed by its `coupon_authority` PDA.
