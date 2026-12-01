@@ -57,6 +57,8 @@ Builds every program in the `[workspace]` and regenerates IDLs/types under `targ
 During this development phase, program IDs stay stable across builds and machines with program keypairs (`target/deploy/*-keypair.json`) being committed to git.
 Command `anchor build` reuses existing keypairs rather than generating new ones, so the regenerated IDLs always carry the same `address`. Each program's `declare_id!` must match its committed keypair; run `anchor keys list` to verify, and `anchor keys sync` if they drift.
 
+To deploy to a cluster yourself (generating your own program keypairs, the upgrade authority and the on-chain setup), see [`docs/deployment.md`](docs/deployment.md).
+
 ---
 
 ## Test

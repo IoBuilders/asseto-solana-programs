@@ -260,6 +260,7 @@ pub asset_configuration_pda: UncheckedAccount<'info>,
 | New program | `docs/<name>.md` + link below + `CLAUDE.md` tables |
 | New / modified instruction | relevant `docs/` file |
 | New role, changed `require_role`, or new CPI-only instruction | `docs/roles.md` |
+| New program, changed deployment/setup order, or new key a deployer must manage | `docs/deployment.md` |
 | Program ID changed | `common/src/program_ids.rs` + Program IDs table + relevant `docs/` file |
 | New PDA | PDA Seed Reference table |
 
@@ -285,6 +286,7 @@ pub asset_configuration_pda: UncheckedAccount<'info>,
 - [`docs/factory.md`](docs/factory.md)
 - [`docs/access-control.md`](docs/access-control.md)
 - [`docs/roles.md`](docs/roles.md) — role → instruction matrix and CPI-only (auxiliary) instructions
+- [`docs/deployment.md`](docs/deployment.md) — self-deployment, keys involved, on-chain setup order and upgrade-authority governance
 - [`docs/cap.md`](docs/cap.md)
 - [`docs/document.md`](docs/document.md)
 - [`docs/hold.md`](docs/hold.md)
