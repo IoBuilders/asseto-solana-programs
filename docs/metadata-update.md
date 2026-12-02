@@ -2,6 +2,8 @@
 
 Program ID: `iShebeGRBZYSBMQYGAg8DbLnbaW2eDvX1Zt8EG9G1ZV`
 
+> **Diagrams:** [2. Mint & authorities](images/MintAndAuthoritiesDesign.drawio.png)
+
 Controls Token-2022 embedded metadata. Owns the `["metadata_update_authority", mint]` PDA that was set
 as the metadata update authority during `deploy_mint`. `update_metadata_field` requires `ROLE_ADMIN` when
 updating a core identity field (`name` / `symbol`) and `ROLE_CUSTOM_DATA_MANAGER` when updating `uri` or

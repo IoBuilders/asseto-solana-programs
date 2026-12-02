@@ -2,6 +2,8 @@
 
 Program ID: `DJSxxL9WJkag9gCifqQs5EBD4uow9beP8CyDaZDj2rLL`
 
+> **Diagrams:** [7. Asset data](images/AssetDataDesign.drawio.png)
+
 Records the nominal value of an asset — the value per unit (e.g. a fund's NAVPU) or the aggregate total (e.g. NAV) — in a typed PDA, one per mint. The program stores exactly what the caller provides: no unit/total arithmetic happens on-chain, and the publish type is metadata only.
 
 Only the *current* period is kept on-chain. The full history of published and republished values is reconstructed off-chain from the `NominalValuePublished` / `NominalValueRepublished` events.

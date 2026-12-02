@@ -2,6 +2,8 @@
 
 Program ID: `J8iq5Qz8tXLswZBbUFHuJukf3jpwEXLGVpvFoPZb2qY3`
 
+> **Diagrams:** [5. Holds & operations](images/Holds&operationsDesign.drawio.png) · [3. Transfer hook](images/TransferHookDesign.drawio.png)
+
 Ports ERC-1996 (Holdable) to this workspace: a holder earmarks part of their balance for a future settlement, and a designated third party — the **escrow**, acting as notary — decides whether it is delivered or given back.
 
 A hold is a **lien, not a custody transfer**: the tokens never leave the holder's token account. The earmarked amount per `(mint, token_account)` is the hook's `AccountCompliance.held_amount` (see [`transfer-hook.md`](transfer-hook.md#state-compliance-registry)), and `transfer-hook::execute` subtracts it from the spendable balance on every transfer, the same way it subtracts `freeze`'s partial-freeze balance. `hold` keeps no copy of it: every change goes through a CPI to `transfer-hook::set_held_amount`, signed by this program's `["registry_writer"]` PDA — the only writer the hook accepts for that field — so there is a single source of truth for the lien. Only `execute_hold` moves tokens, and it does so through `operations::hold_transfer` because the mint's permanent delegate is the only authority that can move tokens without the holder's signature.

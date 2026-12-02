@@ -2,6 +2,8 @@
 
 Program ID: `2qjsucJfrjP93FCwnYjc9EjYzYS8u31eWHhQo1jR9pcg`
 
+> **Diagrams:** [3. Transfer hook](images/TransferHookDesign.drawio.png) · [2. Mint & authorities](images/MintAndAuthoritiesDesign.drawio.png)
+
 Implements the [SPL Transfer Hook Interface](https://spl.solana.com/transfer-hook-interface).
 Token-2022 invokes `execute` automatically on every `transfer_checked` call for
 mints that have this program registered in their `TransferHook` extension.

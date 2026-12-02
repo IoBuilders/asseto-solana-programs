@@ -2,6 +2,8 @@
 
 Program ID: `CGQMgamBMtJ97CCMwVD9v5vAYVzFsXLy8beN8Ej6t3FK`
 
+> **Diagrams:** [6. Bond lifecycle](images/BondLifecycleDesign.drawio.png)
+
 Issues coupons for a bond mint. Every coupon is anchored to a snapshot taken at issuance time, so holder balances at the coupon's record date are recoverable from `snapshot`.
 
 `create_coupon` is the **sole entry point** that triggers a snapshot in this workspace — `snapshot::take_snapshot` is now an auxiliary instruction, callable only by the `coupon_authority` PDA owned by this program.

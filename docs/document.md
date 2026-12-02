@@ -2,6 +2,8 @@
 
 Program ID: `DzYjHw2JUBT8RdNqT8P5soRxJhmL6obibRUs5sMJ2Khi`
 
+> **Diagrams:** [7. Asset data](images/AssetDataDesign.drawio.png)
+
 Ports ERC-1643 (Document Management Standard) to this workspace: a mint may carry arbitrarily many named documents (name, URI, integrity hash), each its own PDA at `["document", mint, name]`. There is no on-chain enumeration or history — off-chain clients read a PDA directly (when the name is known) or enumerate every document for a mint via `getProgramAccounts` + `memcmp(offset = 8, mint)`.
 
 `document` is Management-only: no `initialize`, no Token-2022 extension authority, no CPI wiring into `deploy`.

@@ -2,6 +2,8 @@
 
 Program ID: `3h92PdZJB7TuCzp6iPDtrJm2k8V7fn5ETYNwCYiYy9Eo`
 
+> **Diagrams:** [3. Transfer hook](images/TransferHookDesign.drawio.png)
+
 Governs who may transfer tokens for a given mint. The mode is chosen once, at `initialize`, and cannot be changed afterwards (same as EVM's `ControlList.initializeControlList`):
 
 | Mode | Effect |

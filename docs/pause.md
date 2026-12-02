@@ -2,6 +2,8 @@
 
 Program ID: `5j3F89fmVVusjwy9z3Rv5wLaVj4ovhwctQ7TRBsxNghq`
 
+> **Diagrams:** [2. Mint & authorities](images/MintAndAuthoritiesDesign.drawio.png)
+
 Controls the Token-2022 `Pausable` extension. Owns the `["pausable_authority", mint]` PDA registered as the pausable authority during `deploy_mint`. When the mint is paused, Token-2022 rejects all `mint_to`, `burn`, and `transfer_checked` instructions at the protocol level.
 
 The pause state is also checked by `common::require_not_paused`, which is called by `freeze` (management instructions) and `transfer-control` before any management operation.

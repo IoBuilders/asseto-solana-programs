@@ -2,6 +2,8 @@
 
 Program ID: `BHDyg8PeUyVBpmkcjYLdnt3VCmYf4wp8Xeu6TXREiLKp`
 
+> **Diagrams:** [5. Holds & operations](images/Holds&operationsDesign.drawio.png) · [2. Mint & authorities](images/MintAndAuthoritiesDesign.drawio.png)
+
 Controls token movements that need no holder signature, via the Token-2022 `PermanentDelegate` extension: burning (`burn`, `batch_burn`), force-transfers (`controller_transfer`), and hold executions on behalf of `hold` (`hold_transfer`). Owns the `["permanent_delegate", mint]` PDA that was registered as the permanent delegate during `deploy_mint`. The permanent delegate can burn or transfer tokens from any token account without the account owner's consent.
 
 Because that PDA lives here, every program in the workspace that needs to move tokens without the holder's consent has to route through this program. `hold_transfer` is the first such caller.

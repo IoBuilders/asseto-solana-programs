@@ -2,6 +2,8 @@
 
 Program ID: `FEY9E77nH7R1gLGNxkhYKchJpB6MgpMrWMhkNXrNhzR5`
 
+> **Diagrams:** [4. Platform & roles](images/Platform&rolesDesign.drawio.png)
+
 Holds the factory's singleton configuration: the managing account and a pause flag. Initialised once via `initialize`. Management of the factory can be handed over through a two-step nomination flow (`nominate_manager` → `accept_nomination`), cancellable by the current manager (`cancel_nomination`).
 
 The factory manager also creates **asset classes** (`create_asset_class`), each a per-`config_id` ownership record. Ownership of an asset class can in turn be handed over through its own two-step nomination flow (`nominate_asset_class_owner` → `accept_asset_class_ownership`), cancellable by the current owner (`cancel_asset_class_ownership`) — structurally identical to the manager handover, but gated to the asset class's `owner` / `pending_owner` rather than the factory manager.

@@ -2,6 +2,8 @@
 
 Program ID: `HCe5Um7ThFBzDSyn256EPQvyr6jy6E66ydzZ5hMta3Tq`
 
+> **Diagrams:** [2. Mint & authorities](images/MintAndAuthoritiesDesign.drawio.png) · [4. Platform & roles](images/Platform&rolesDesign.drawio.png)
+
 ---
 
 ## State: `AssetConfiguration`

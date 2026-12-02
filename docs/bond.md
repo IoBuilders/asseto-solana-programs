@@ -2,6 +2,8 @@
 
 Program ID: `8opYXiWzWBrUEr5vtcvaX1ybzYaMKrndxkW1U9Patk46`
 
+> **Diagrams:** [6. Bond lifecycle](images/BondLifecycleDesign.drawio.png)
+
 Stores the on-chain-readable subset of a bond's term sheet in a typed PDA, one per mint. Other Solana programs can pull these fields directly via Anchor's `Account<'info, BondTerms>` constraint — no Token-2022 metadata scanning, no string parsing, no scale ambiguity.
 
 The Token-2022 metadata extension (managed by `metadata-update`) keeps the rest of the bond term sheet — `currency`, `unique_identifier`, LEIs, schedule details, etc. Only the fields a consuming program needs to reason about programmatically live here.
