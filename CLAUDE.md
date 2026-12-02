@@ -114,7 +114,7 @@ programs/<name>/src/
 No program has a `constants.rs`: program IDs all come from `common::program_ids`. (`transfer-hook` used to keep one for the instruction discriminators its introspection check compared against; that check is gone.)
 
 **`common`**: shared library crate (no program ID, no entrypoint). All cross-program shared logic lives here:
-- `program_ids` — all program IDs as `Pubkey` constants (`DEPLOY_PROGRAM_ID`, `MINT_PROGRAM_ID`, …). Re-exported at each program's crate root via `pub use common::program_ids::*;`. Instructions reference them with `use common::program_ids as constants;`.
+- `program_ids` — all program IDs as `Pubkey` constants (`DEPLOY_PROGRAM_ID`, `MINT_PROGRAM_ID`, …), plus `ACCESS_CONTROL_EVENT_AUTHORITY` (precomputed so `deploy_mint` checks it by `address`, with no bump search; a unit test re-derives it). Re-exported at each program's crate root via `pub use common::program_ids::*;`. Instructions reference them with `use common::program_ids as constants;`.
 - `state::AssetConfiguration` — struct for the `asset_configuration_pda` created by `deploy`; defined here so downstream programs avoid importing `deploy`. Uses `#[derive(AnchorSerialize, AnchorDeserialize)]` (not `#[account]`, which requires `declare_id!`). `deploy` defines its own `#[account] AssetConfiguration` wrapping the same fields for `Account<AssetConfiguration>` usage.
 - `require_not_paused()` — parses the `PausableConfig` extension of the mint and errors if paused.
 - `functionalities` — flat append-only `u16` ids, one per instruction across the whole workspace (`BOND_UPDATE_BOND_TERMS = 0` … `NOMINAL_VALUE_REPUBLISH = 29`), excluding `factory` itself. A unit test asserts ids are sequential from 0.

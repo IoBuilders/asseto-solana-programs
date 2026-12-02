@@ -387,7 +387,7 @@ pub struct DeployMint<'info> {
         payer = payer,
         space = mint_base_size()?,
         owner = anchor_spl::token_2022::ID,
-        seeds = [pda_seeds::MINT, deployer.key().as_ref(), &params.salt],
+        seeds = [pda_seeds::MINT, deployer.key().as_ref(), params.salt.as_ref()],
         bump,
     )]
     pub mint: UncheckedAccount<'info>,
@@ -456,9 +456,13 @@ pub struct DeployMint<'info> {
     )]
     pub extra_account_meta_list: UncheckedAccount<'info>,
 
-    /// CHECK: Created by the hook during the step-14 CPI, whose `init` constraint derives
-    /// and checks the address; not re-derived here to save a PDA search on a heavy instruction.
-    #[account(mut)]
+    /// CHECK: Created during the CPI; seeds/bump verified by constraint.
+    #[account(
+        mut,
+        seeds = [pda_seeds::MINT_COMPLIANCE, mint.key().as_ref()],
+        seeds::program = constants::TRANSFER_HOOK_PROGRAM_ID,
+        bump,
+    )]
     pub mint_compliance_pda: UncheckedAccount<'info>,
 
     /// CHECK: Address verified by constraint.
@@ -482,6 +486,7 @@ pub struct DeployMint<'info> {
     #[account(address = constants::ACCESS_CONTROL_PROGRAM_ID)]
     pub access_control_program: UncheckedAccount<'info>,
 
-    /// CHECK: Address verified by the access-control program.
+    /// CHECK: Address verified by constraint.
+    #[account(address = constants::ACCESS_CONTROL_EVENT_AUTHORITY)]
     pub access_control_event_authority: UncheckedAccount<'info>,
 }
