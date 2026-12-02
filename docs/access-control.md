@@ -23,7 +23,8 @@ Role identifiers are the `u16` constants in [`common::roles`](common.md) (`ROLE_
 positions in the `Roles.mask`. Beyond `access-control` itself (which uses `ROLE_ADMIN` to gate
 `grant_roles` / `revoke_roles`), management instructions in other programs are guarded by their own
 role — e.g. `pause`/`unpause` by `ROLE_PAUSER`, `freeze`'s management instructions by
-`ROLE_FREEZE_MANAGER`, and `metadata-update`'s by `ROLE_CUSTOM_DATA_MANAGER`.
+`ROLE_FREEZE_MANAGER`, and `metadata-update`'s by `ROLE_CUSTOM_DATA_MANAGER`. The full
+role → instruction matrix, and the list of CPI-only instructions, is in [`roles.md`](roles.md).
 
 ---
 
