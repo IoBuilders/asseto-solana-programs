@@ -95,14 +95,14 @@ pub struct MetadataField {
 | `pausable_authority` | no | no | UncheckedAccount | seeds `["pausable_authority", mint]`, `seeds::program = PAUSE_PROGRAM_ID` |
 | `transfer_hook_authority` | no | no | UncheckedAccount | seeds `["transfer_hook_authority", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID` |
 | `extra_account_meta_list` | yes | no | UncheckedAccount | seeds `["extra-account-metas", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; created via CPI in step 14 |
-| `mint_compliance_pda` | yes | no | UncheckedAccount | `["mint_compliance", mint]` of `TRANSFER_HOOK_PROGRAM_ID`; created via the CPI in step 14, whose `init` constraint derives and checks the address (not re-derived here, to save a PDA search) |
+| `mint_compliance_pda` | yes | no | UncheckedAccount | seeds `["mint_compliance", mint]`, `seeds::program = TRANSFER_HOOK_PROGRAM_ID`; created via the CPI in step 14. The seeds are declared here (the hook's `init` would check them anyway) so the IDL carries the derivation for clients that resolve accounts from it |
 | `transfer_hook_program` | no | no | UncheckedAccount | address constrained to `TRANSFER_HOOK_PROGRAM_ID` |
 | `token_2022_program` | no | no | Program<Token2022> | |
 | `system_program` | no | no | Program<System> | |
 | `rent` | no | no | Sysvar<Rent> | |
 | `roles_pda` | yes | no | UncheckedAccount | seeds `["roles", mint, deployer]`, `seeds::program = ACCESS_CONTROL_PROGRAM_ID`; created via the CPI in step 15 |
 | `access_control_program` | no | no | UncheckedAccount | address constrained to `ACCESS_CONTROL_PROGRAM_ID`; the program invoked by the step 15 CPI |
-| `access_control_event_authority` | no | no | UncheckedAccount | `access-control`'s `#[event_cpi]` PDA (seeds `["__event_authority"]`, verified by that program); forwarded in the step 15 CPI so `RolesGranted` can be emitted |
+| `access_control_event_authority` | no | no | UncheckedAccount | `access-control`'s `#[event_cpi]` PDA (`["__event_authority"]` of `ACCESS_CONTROL_PROGRAM_ID`), constrained by `address = ACCESS_CONTROL_EVENT_AUTHORITY`: the address is precomputed in `common::program_ids` (a unit test re-derives it), so the check costs no bump search and the IDL carries it as a fixed address. Forwarded in the step 15 CPI so `RolesGranted` can be emitted |
 
 ### 16-Step Execution
 

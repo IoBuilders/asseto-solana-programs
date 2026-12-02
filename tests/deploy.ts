@@ -1,7 +1,7 @@
 import * as anchor from "@anchor-lang/core";
 import { AnchorError } from "@anchor-lang/core";
 import { SendTransactionError } from "@solana/web3.js";
-import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import {
   getMetadataPointerState,
   getPermanentDelegate,
@@ -9,9 +9,10 @@ import {
   getPermissionedBurn,
 } from "@solana/spl-token";
 import { assert } from "chai";
-import { DEPLOY_PROGRAM_ID } from "./utils/address_utils";
+import { DEPLOY_PROGRAM_ID, TRANSFER_HOOK_PROGRAM_ID } from "./utils/address_utils";
 import {
   deployMint,
+  deployMintResolvingAccountsFromIdl,
   getMintDeployedEvent,
   newAssetId,
   saltFromAssetId,
@@ -29,6 +30,13 @@ import { getMint, getTokenMetadata } from "./program_helpers/spl_token_helper";
 import { getRolesGrantedEvent } from "./program_helpers/access_control/access_control_instruction_helper";
 import { getRoles, isRoleGranted, rolesPdaWithBump } from "./program_helpers/access_control/access_control_pda_helper";
 import { ROLE_ADMIN } from "./utils/roles";
+import {
+  extraAccountMetaListPda,
+  getExtraAccountMetaEntries,
+  getMintCompliance,
+  mintCompliancePda,
+  mintCompliancePdaWithBump,
+} from "./program_helpers/transfer_hook/transfer_hook_pda_helper";
 import {
   ASSET_CLASS_VERSION_STATE_DRAFT,
   clearAssetClassVersion,
@@ -313,6 +321,84 @@ describe("deploy", () => {
         "AccountOwnedByWrongProgram",
         "error code should be AccountOwnedByWrongProgram"
       );
+    }
+  });
+
+  it("deploy_mint: every account except payer and deployer can be resolved from the IDL", async () => {
+    const deployer = provider.wallet.payer;
+    const assetId = newAssetId();
+
+    const { mint } = await deployMintResolvingAccountsFromIdl({ deployer }, { assetId });
+
+    assert.equal(mint.toBase58(), mintPda(deployer.publicKey, saltFromAssetId(assetId)).toBase58());
+    assert.equal((await getMint(mint)).decimals, 6);
+    assert.isNotNull(await getMintCompliance(mint), "MintCompliance should be created");
+    const rolesAccount = await getRoles(mint, deployer.publicKey);
+    assert.isTrue(isRoleGranted(rolesAccount.mask, ROLE_ADMIN), "deployer should hold ROLE_ADMIN");
+  });
+
+  it("deploy_mint: succeeds when the hook's metalist and MintCompliance addresses were pre-funded with lamports", async () => {
+    const deployer = provider.wallet.payer;
+    const assetId = newAssetId();
+    const expectedMint = mintPda(deployer.publicKey, saltFromAssetId(assetId));
+    const [mintCompliance, expectedBump] = mintCompliancePdaWithBump(expectedMint);
+    const metalist = extraAccountMetaListPda(expectedMint);
+    await provider.sendAndConfirm(
+      new Transaction().add(
+        SystemProgram.transfer({ fromPubkey: deployer.publicKey, toPubkey: mintCompliance, lamports: 1_000_000 }),
+        SystemProgram.transfer({ fromPubkey: deployer.publicKey, toPubkey: metalist, lamports: 1_000_000 })
+      )
+    );
+
+    const { mint } = await deployMint({ deployer }, { assetId });
+
+    const record = await getMintCompliance(mint);
+    assert.isNotNull(record, "MintCompliance should be created on the pre-funded address");
+    assert.equal(record!.mint.toBase58(), mint.toBase58());
+    assert.equal(record!.version, 1);
+    assert.equal(record!.bump, expectedBump, "record should store the canonical bump");
+    for (const address of [mintCompliance, metalist]) {
+      const info = await provider.connection.getAccountInfo(address, "confirmed");
+      assert.isTrue(info!.owner.equals(TRANSFER_HOOK_PROGRAM_ID), "account should be owned by the hook");
+      const rent = await provider.connection.getMinimumBalanceForRentExemption(info!.data.length);
+      assert.isAtLeast(info!.lamports, rent, "account should be rent-exempt");
+    }
+    const entries = await getExtraAccountMetaEntries(mint);
+    assert.equal(entries.length, 3, "metalist should hold its 3 entries");
+  });
+
+  it("deploy_mint: fails with ConstraintSeeds when mint_compliance_pda is not the mint's MintCompliance PDA", async () => {
+    try {
+      await deployMint({ accountOverrides: { mintCompliancePda: Keypair.generate().publicKey } });
+      assert.fail("Expected deploy with a wrong mint_compliance_pda to fail but it succeeded");
+    } catch (err) {
+      assert.instanceOf(err, AnchorError, "error should be an AnchorError");
+      const anchorErr = err as AnchorError;
+      assert.equal(anchorErr.error.errorCode.code, "ConstraintSeeds");
+      assert.include(anchorErr.error.origin as string, "mint_compliance_pda");
+    }
+  });
+
+  it("deploy_mint: fails with ConstraintSeeds when mint_compliance_pda belongs to another mint", async () => {
+    const { mint: otherMint } = await deployMint();
+    try {
+      await deployMint({ accountOverrides: { mintCompliancePda: mintCompliancePda(otherMint) } });
+      assert.fail("Expected deploy with another mint's mint_compliance_pda to fail but it succeeded");
+    } catch (err) {
+      assert.instanceOf(err, AnchorError, "error should be an AnchorError");
+      assert.equal((err as AnchorError).error.errorCode.code, "ConstraintSeeds");
+    }
+  });
+
+  it("deploy_mint: fails with ConstraintAddress when access_control_event_authority is not access-control's", async () => {
+    try {
+      await deployMint({ accountOverrides: { accessControlEventAuthority: Keypair.generate().publicKey } });
+      assert.fail("Expected deploy with a wrong access_control_event_authority to fail but it succeeded");
+    } catch (err) {
+      assert.instanceOf(err, AnchorError, "error should be an AnchorError");
+      const anchorErr = err as AnchorError;
+      assert.equal(anchorErr.error.errorCode.code, "ConstraintAddress");
+      assert.include(anchorErr.error.origin as string, "access_control_event_authority");
     }
   });
 });

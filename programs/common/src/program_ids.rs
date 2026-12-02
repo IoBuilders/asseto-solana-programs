@@ -28,6 +28,11 @@ pub const HOLD_PROGRAM_ID: Pubkey = pubkey!("J8iq5Qz8tXLswZBbUFHuJukf3jpwEXLGVpv
 pub const NOMINAL_VALUE_PROGRAM_ID: Pubkey =
     pubkey!("DJSxxL9WJkag9gCifqQs5EBD4uow9beP8CyDaZDj2rLL");
 
+// `access-control`'s `#[event_cpi]` authority (`["__event_authority"]`), precomputed: a CPI
+// caller that checks it by `address` skips the on-chain bump search a `seeds` check would run.
+pub const ACCESS_CONTROL_EVENT_AUTHORITY: Pubkey =
+    pubkey!("FHtobd5MT1jUm5QGD6T6WWuzhqRzrwRoXgn1i5g5W9r");
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,5 +59,12 @@ mod tests {
         assert_eq!(DOCUMENT_PROGRAM_ID, document::ID);
         assert_eq!(HOLD_PROGRAM_ID, hold::ID);
         assert_eq!(NOMINAL_VALUE_PROGRAM_ID, nominal_value::ID);
+    }
+
+    #[test]
+    fn access_control_event_authority_matches_its_seeds() {
+        let (expected, _) =
+            Pubkey::find_program_address(&[b"__event_authority"], &ACCESS_CONTROL_PROGRAM_ID);
+        assert_eq!(ACCESS_CONTROL_EVENT_AUTHORITY, expected);
     }
 }

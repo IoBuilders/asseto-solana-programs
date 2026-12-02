@@ -34,6 +34,8 @@ export function getDeployProgram(): Program<Deploy> {
 type DeployMintContext = BaseWriteContext &
   PayerContext & {
     deployer?: Keypair;
+    /** Replaces the derived address of these accounts, to exercise the program's checks. */
+    accountOverrides?: { mintCompliancePda?: PublicKey; accessControlEventAuthority?: PublicKey };
   };
 
 type DeployMintArgs = {
@@ -128,11 +130,57 @@ export async function deployMint(
       rolesPda: rolesPda(mint, deployer.publicKey),
       accessControlProgram: ACCESS_CONTROL_PROGRAM_ID,
       accessControlEventAuthority: accessControlEventAuthorityPda(),
+      ...callContext?.accountOverrides,
     })
     .signers(signers)
     .rpc({ commitment: "confirmed" });
 
   return { mint: mint, signature };
+}
+
+/**
+ * Like `deployMint`, but passes only the accounts the IDL cannot derive and lets the Anchor client
+ * resolve the rest from the IDL's PDA seeds — the way IDL-driven clients (dlt-ingress) build the call.
+ */
+export async function deployMintResolvingAccountsFromIdl(
+  callContext?: DeployMintContext,
+  args?: DeployMintArgs
+): Promise<{ mint: PublicKey; signature: string }> {
+  const program = getDeployProgram();
+  const effectiveArgs: Required<DeployMintArgs> = {
+    ...getDefaultArgs(),
+    ...args,
+  };
+
+  const deployer = callContext?.deployer ?? program.provider.wallet.payer;
+  const salt = saltFromAssetId(effectiveArgs.assetId);
+  const signers = callContext?.signers ? callContext.signers : [deployer];
+  const assetClassConfigId = new anchor.BN(effectiveArgs.assetClassConfigId);
+  const assetClassVersionId = new anchor.BN(effectiveArgs.assetClassVersionId);
+
+  if (effectiveArgs.ensureAssetClassVersionFinalized) {
+    await ensureAssetClassVersionFinalized(assetClassConfigId, assetClassVersionId);
+  }
+
+  const signature = await program.methods
+    .deployMint({
+      decimals: effectiveArgs.decimals,
+      name: effectiveArgs.name,
+      symbol: effectiveArgs.symbol,
+      uri: effectiveArgs.uri,
+      additionalMetadata: effectiveArgs.additionalMetadata,
+      assetClassConfigId,
+      assetClassVersionId,
+      salt: Array.from(salt),
+    })
+    .accounts({
+      payer: callContext?.payer ?? deployer.publicKey,
+      deployer: deployer.publicKey,
+    })
+    .signers(signers)
+    .rpc({ commitment: "confirmed" });
+
+  return { mint: mintPda(deployer.publicKey, salt), signature };
 }
 
 type MintDeployedEvent = {
