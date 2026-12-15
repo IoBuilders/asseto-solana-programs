@@ -10,12 +10,6 @@ fix.
 
 ## Open Items
 
-### `set_coupon_rate` after a coupon's first payment is silently ineffective
-
-**Situation.** `treasury::pay_coupon` pins the effective rate in `coupon_distribution` on a coupon's first payment. A later `coupon::set_coupon_rate` still succeeds and rewrites the `Coupon` account, but the remaining holders keep being paid at the pinned rate. Correct for holders, misleading for the operator.
-
-**Fix.** Make `set_coupon_rate` fail once payments can have started: either `require!(now < coupon.payment_date)` (no cross-program read, mirrors EVM's cancellation cutoff), or require the `["coupon_distribution", mint, coupon_id]` PDA (`seeds::program = TREASURY_PROGRAM_ID`) to be empty, same pattern as `require_active`.
-
 ### Payment mints with `TransferFeeConfig` / `TransferHook` are accepted
 
 **Situation.** `set_payment_token` accepts any Token-2022 mint. With `TransferFeeConfig`, `transfer_checked` succeeds but withholds the fee in the destination, so the holder receives less than the `amount` recorded in `coupon_paid` and `total_paid`. With `TransferHook`, `pay_coupon` does not append the hook's extra accounts, so every payment fails and the open distribution is stuck on that mint. EVM detects the first case (`FeeOnTransferDetected`).
@@ -38,4 +32,8 @@ fix.
 
 ## Fixed Items
 
-*(none yet)*
+### `set_coupon_rate` after a coupon's first payment is silently ineffective
+
+**Situation.** `treasury::pay_coupon` pinned the effective rate in `coupon_distribution` on a coupon's first payment, but a later `coupon::set_coupon_rate` still succeeded and rewrote the `Coupon` account while the remaining holders kept being paid at the pinned rate.
+
+**Fix.** `set_coupon_rate` now requires `now < coupon.payment_date` and fails with `CouponPaymentDateReached` otherwise. `pay_coupon` cannot run before `payment_date`, so the rate can no longer change once payments can have started.

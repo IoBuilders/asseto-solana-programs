@@ -1,6 +1,7 @@
 use anchor_lang::prelude::*;
 use common::{pda_seeds, require_functionality, require_not_paused, require_role, roles};
 
+use crate::errors::ErrorCode;
 use crate::events::CouponRateSet;
 use crate::state::Coupon;
 use common::program_ids as constants;
@@ -24,6 +25,13 @@ pub fn set_coupon_rate(
         ctx.accounts.asset_class_version_pda.load()?,
         common::functionalities::COUPON_SET_COUPON_RATE,
     )?;
+
+    // `treasury::pay_coupon` opens on `payment_date` and pins the rate on the
+    // first payment, so a later override would be stored but never paid.
+    require!(
+        Clock::get()?.unix_timestamp < ctx.accounts.coupon.payment_date,
+        ErrorCode::CouponPaymentDateReached
+    );
 
     let coupon = &mut ctx.accounts.coupon;
     coupon.set_interest_rate(interest_rate, interest_rate_decimals)?;

@@ -903,7 +903,7 @@ describe("treasury", () => {
     });
 
     // ────────────────────────────────────────────────────────────────────────────
-    it("pay_coupon: set_coupon_rate after the first payment does not change the coupon's payout", async () => {
+    it("pay_coupon: set_coupon_rate after the first payment is rejected and the payout keeps the pinned rate", async () => {
       const ctx = await deployBondAndCoupon();
       // Re-plant the coupon with a 5% override (same as the bond rate). The
       // setCoupon cheatcode sizes the account to its contents, so a `None`
@@ -920,10 +920,16 @@ describe("treasury", () => {
 
       await payCouponInternal(ctx, { merkleProof: proofA });
       // 5% → 10% override, mid-distribution.
-      await setCouponRate(
-        { authority, mint: ctx.mint },
-        { couponId: ctx.couponId, interestRate: new anchor.BN(1_000), interestRateDecimals: 4 }
-      );
+      try {
+        await setCouponRate(
+          { authority, mint: ctx.mint },
+          { couponId: ctx.couponId, interestRate: new anchor.BN(1_000), interestRateDecimals: 4 }
+        );
+        assert.fail("Expected CouponPaymentDateReached error but instruction succeeded");
+      } catch (err) {
+        assert.instanceOf(err, AnchorError);
+        assert.equal((err as AnchorError).error.errorCode.code, "CouponPaymentDateReached");
+      }
       await payCouponInternal(ctx, {
         holder: holderB,
         merkleProof: proofB,
