@@ -528,6 +528,45 @@ describe("coupon", () => {
     });
 
     // ────────────────────────────────────────────────────────────────────────────
+    it("set_coupon_rate: fails with CouponPaymentDateReached once the coupon's payment_date has passed", async () => {
+      const couponId = new anchor.BN(1);
+      const initialRate = new anchor.BN(5000);
+      await createCoupon(
+        { authority, mint },
+        {
+          couponId,
+          periodStartDate: new anchor.BN(1_600_000_000),
+          periodEndDate: new anchor.BN(1_650_000_000),
+          paymentDate: new anchor.BN(1_700_000_000),
+          interestRateOverride: initialRate,
+          interestRateOverrideDecimals: 5,
+        }
+      );
+
+      try {
+        await setCouponRate(
+          { authority, mint },
+          { couponId, interestRate: new anchor.BN(9000), interestRateDecimals: 5 }
+        );
+        assert.fail("Expected CouponPaymentDateReached error but instruction succeeded");
+      } catch (err) {
+        assert.instanceOf(err, AnchorError, "error should be an AnchorError");
+        assert.equal(
+          (err as AnchorError).error.errorCode.code,
+          "CouponPaymentDateReached",
+          "error code should be CouponPaymentDateReached"
+        );
+      }
+
+      const coupon = await getCoupon(mint, couponId);
+      assert.equal(
+        (coupon.interestRateOverride as anchor.BN).toString(),
+        initialRate.toString(),
+        "interest_rate_override must be left untouched"
+      );
+    });
+
+    // ────────────────────────────────────────────────────────────────────────────
     it("set_coupon_rate: fails with MissingRole when authority does not have the corporate action role", async () => {
       const couponId = new anchor.BN(1);
       await createCoupon({ authority, mint }, { couponId });

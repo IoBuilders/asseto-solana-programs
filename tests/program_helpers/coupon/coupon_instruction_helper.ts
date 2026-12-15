@@ -38,7 +38,7 @@ function getDefaultCreateCouponArgs(): Required<CreateCouponArgs> {
     couponId: new anchor.BN(1),
     periodStartDate: new anchor.BN(1_700_000_000),
     periodEndDate: new anchor.BN(1_750_000_000),
-    paymentDate: new anchor.BN(1_800_000_000),
+    paymentDate: new anchor.BN(4_000_000_000),
     interestRateOverride: null,
     interestRateOverrideDecimals: null,
     merkleRoot: new Array(32).fill(0),

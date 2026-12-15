@@ -64,6 +64,7 @@ pub enum ErrorCode {
     InvalidPaymentDate,       // payment_date <= period_end_date
     InconsistentRateOverride, // exactly one of the two rate-override fields is Some
     CouponCounterOverflow,    // coupon_counter.count + 1 overflowed u64
+    CouponPaymentDateReached, // set_coupon_rate called at or after the coupon's payment_date
 }
 ```
 
@@ -149,7 +150,7 @@ Overrides — or clears — the interest rate for a single already-issued coupon
 
 Calling the instruction again replaces the previous values. Passing `None` for both `interest_rate` and `interest_rate_decimals` clears the override, reverting the coupon to the asset-level rate — no re-issue required.
 
-The override only matters until the coupon's distribution starts: `treasury::pay_coupon` pins the effective rate in its `coupon_distribution` PDA on the coupon's first payment, and every later payment uses that pinned value. A `set_coupon_rate` after the first payment still succeeds and updates the `Coupon` account, but does not change what the remaining holders are paid (see [`treasury.md`](treasury.md#coupondistribution)).
+The override can only be changed before the coupon's `payment_date`. From that moment `treasury::pay_coupon` accepts payments and pins the effective rate in its `coupon_distribution` PDA on the coupon's first payment, so every later payment uses that pinned value (see [`treasury.md`](treasury.md#coupondistribution)). A rate written after that point would be stored on the `Coupon` account but never paid, so `set_coupon_rate` rejects it with `CouponPaymentDateReached` instead. The cutoff is time-based rather than a check for an existing `coupon_distribution` PDA, so no treasury account has to be passed in.
 
 ### Parameters
 
@@ -167,10 +168,11 @@ interest_rate_decimals:  Option<u8>   // exponent: actual rate = interest_rate /
 - `require_not_paused` — mint must not be paused.
 - `require_active` — mint must not have been deactivated.
 - `require_functionality(COUPON_SET_COUPON_RATE)` — the mint's finalized asset-class version must enable this functionality, else `FunctionalityNotSupportedError`.
+- `Clock::get()?.unix_timestamp < coupon.payment_date` — the coupon must not have reached its payment date, else `CouponPaymentDateReached`.
 
 ### Execution
 
-1. Run the four precondition checks (role, pause, deactivation, functionality) in that order.
+1. Run the four precondition checks (role, pause, deactivation, functionality) in that order, then the payment-date cutoff.
 2. `coupon.set_interest_rate(interest_rate, interest_rate_decimals)` — validates both are `Some` or both `None` (else `InconsistentRateOverride`), then sets (or clears) `coupon.interest_rate_override` / `coupon.interest_rate_override_decimals`.
 3. Emit `CouponRateSet` via `emit_cpi!`.
 

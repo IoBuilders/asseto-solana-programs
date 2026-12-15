@@ -12,4 +12,6 @@ pub enum ErrorCode {
     InconsistentRateOverride,
     #[msg("coupon counter overflow when creating new coupon")]
     CouponCounterOverflow,
+    #[msg("coupon rate cannot be changed once the coupon's payment_date has been reached")]
+    CouponPaymentDateReached,
 }
